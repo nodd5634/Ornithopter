@@ -16,6 +16,8 @@ const ConflictView = preload("res://scripts/conflict_view.gd")
 const Plumes = preload("res://scripts/plumes.gd")
 const Events = preload("res://scripts/world_events.gd")
 const Soundscape = preload("res://scripts/soundscape.gd")
+const Showcase = preload("res://scripts/showcase.gd")
+const Menu = preload("res://scripts/menu.gd")
 
 var profile := Profile.new()
 var world := Planet.new()
@@ -33,6 +35,8 @@ var combat_view := ConflictView.new()
 var fx := Plumes.new()
 var scenery := Events.new()
 var sound := Soundscape.new()
+var showcase := Showcase.new()
+var menu := Menu.new()
 var flags := OS.get_cmdline_user_args()
 var shots := ""
 var frames := 0
@@ -41,6 +45,8 @@ var suspended := false
 var last_quality := -1
 var saved_distance := 0
 var closing := false
+var result_delay := 0.
+var opening_page := ""
 
 func arg(flag: String, fallback: String) -> String:
 	if flags.has(flag) and flags.find(flag)+1 < flags.size():
@@ -83,12 +89,19 @@ func _ready() -> void:
 	add_child(cam)
 	add_child(layer)
 	layer.add_child(hud)
+	layer.add_child(menu)
 	run.init(world,profile)
 	hud.init(run,cam)
+	menu.init(profile,run)
+	menu.request.connect(_menu_action)
+	menu.effect.connect(_menu_sound)
 	controls.init(profile,cam)
 	Input.joy_connection_changed.connect(_device)
 	apply_options(true)
-	start_session(int(arg("--mode","0")),int(arg("--site","0")),0. if flags.has("--pad") else float(arg("--alt","-1")))
+	var starting_mode:=clampi(int(arg("--mode","0" if automated else "5")),0,5)
+	start_session(starting_mode,clampi(int(arg("--site","0")),0,7),0. if flags.has("--pad") else float(arg("--alt","-1")))
+	if automated:
+		opening_page=arg("--page","")
 	print("GPU ",RenderingServer.get_video_adapter_name()," | ",get_viewport().size," | joypads ",Input.get_connected_joypads())
 
 func render_size(size: Vector2i) -> void:
@@ -105,6 +118,12 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 	if run.active:
 		flush_record()
 	suspended=false
+	model.visible=true
+	result_delay=0.
+	menu.help_return=false
+	menu.settings_return=false
+	menu.set_screen(Menu.OFF)
+	hud.visible=true
 	controls.reset()
 	combat_view.clear_all()
 	fx.reset()
@@ -132,7 +151,18 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 			run.worm.wake(run,Vector3.INF,true)
 			run.worm.clock=float(arg("--worm","0"))
 	else:
-		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+		_set_capture(mode!=Session.ATTRACT)
+	if mode==Session.ATTRACT:
+		showcase.angle=float(arg("--angle",str(showcase.angle)))
+		showcase.distance=float(arg("--distance",str(showcase.distance)))
+		showcase.rise=float(arg("--rise",str(showcase.rise)))
+		showcase.shift=float(arg("--shift",str(showcase.shift)))
+		showcase.sun_time=float(arg("--hour",str(showcase.sun_time)))
+		showcase.heading=float(arg("--orientation",str(showcase.heading)))
+		showcase.bank=float(arg("--bank",str(showcase.bank)))
+		showcase.begin(run,cam)
+		if not flags.has("--clean"):
+			menu.set_screen(Menu.HOME)
 	rocks.track(run.f.pos,true)
 	cam.reset=true
 
@@ -197,6 +227,16 @@ func flush_record() -> void:
 func _input(e: InputEvent) -> void:
 	if automated or not run.active:
 		return
+	handle_event(e)
+
+func handle_event(e: InputEvent) -> void:
+	if closing or not run.active:
+		return
+	if menu.state!=Menu.OFF:
+		menu.navigate(e)
+		return
+	if run.f.dead or run.finished:
+		return
 	var action := controls.receive(e)
 	if action!="":
 		dispatch(action)
@@ -204,7 +244,11 @@ func _input(e: InputEvent) -> void:
 func dispatch(action: String) -> void:
 	match action:
 		"pause":
-			close_game()
+			_pause(Menu.BREAK)
+		"map":
+			_pause(Menu.MAP)
+		"help":
+			_pause(Menu.GUIDE)
 		"camera":
 			cam.switch_to(cam.mode+1)
 			run.notify("시점  ·  "+Rig.NAMES[cam.mode],1.44)
@@ -212,8 +256,73 @@ func dispatch(action: String) -> void:
 			hud.show_rate=not hud.show_rate
 		_:run.act(action)
 
+func _set_capture(enabled: bool) -> void:
+	if not automated:
+		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if enabled else Input.MOUSE_MODE_VISIBLE
+
+func _pause(page: int) -> void:
+	if run.mode==Session.ATTRACT or run.f.dead or run.finished:
+		return
+	suspended=true
+	hud.visible=false
+	controls.reset()
+	run.c.clear()
+	_set_capture(false)
+	if page==Menu.BREAK:
+		menu.help_return=false
+		menu.set_screen(Menu.BREAK)
+	else:
+		menu.open_from_flight(page)
+
+func _resume() -> void:
+	menu.set_screen(Menu.OFF)
+	suspended=false
+	hud.visible=true
+	controls.reset()
+	run.c.clear()
+	_set_capture(true)
+
+func _menu_sound(cue: String) -> void:
+	sound.oneshot(cue)
+
+func _menu_action(action: String, payload: int) -> void:
+	match action:
+		"start":start_session(payload)
+		"restart":start_session(run.mode,run.spawn)
+		"home":start_session(Session.ATTRACT)
+		"resume":_resume()
+		"exit":close_game()
+		"mix":sound.apply()
+		"save":flush_record()
+		"settings":
+			apply_options(payload==1)
+			run.apply_assists()
+			run.weather_mode=profile.options.storm
+			if run.battle:
+				run.battle.assisted=profile.options.assist_aim
+			flush_record()
+		"nav":
+			run.show_nav=payload>=0
+			if payload>=0:
+				run.nav=payload
+				run.notify("항법 목표   "+Planet.NAMES[payload])
+			else:
+				run.notify("항법 목표 해제")
+			_resume()
+		"travel":
+			if run.mode in [Session.FREE,Session.CINEMA]:
+				var saved_hour:=run.hour
+				var saved_weather:=run.weather_mode
+				var saved_wind:=run.storm
+				start_session(run.mode,payload,0.)
+				run.hour=saved_hour
+				run.weather_mode=saved_weather
+				run.storm=saved_wind
+				run.notify(Planet.NAMES[payload]+"   ·   "+run.key("up")+" 상승",4.)
+
 func _physics_process(dt: float) -> void:
-	if suspended or not run.active:
+	if suspended or not run.active or run.mode==Session.ATTRACT:
 		return
 	if not automated:
 		controls.sample(run.c,dt)
@@ -227,20 +336,38 @@ func _physics_process(dt: float) -> void:
 		if flags.has("--flares") and run.time>.3 and run.time<.30833:
 			run.act("flare")
 	run.tick(dt)
-	if run.f.dead and not automated:
-		start_session(run.mode,run.spawn)
+
+func _result_sequence(dt: float) -> void:
+	if result_delay==0.:
+		controls.reset()
+		hud.visible=false
+		flush_record()
+		if run.f.dead:
+			model.visible=false
+			cam.switch_to(Rig.CHASE)
+		sound.oneshot("win" if run.victory else "lose")
+	result_delay+=dt
+	if result_delay>(.72 if run.victory else 1.82):
+		menu.set_screen(Menu.RESULT)
+		suspended=true
+		_set_capture(false)
 
 func _process(dt: float) -> void:
 	if not run.active:
 		return
 	if not suspended:
 		var f := run.f
+		if run.finished or run.f.dead:
+			_result_sequence(dt)
+		if run.mode==Session.ATTRACT:
+			showcase.step(run,cam,dt)
 		model.animate(f,dt)
 		sites.animate(dt,run.hour)
 		landscape.track(f.pos)
 		landscape.set_day(run.hour,run.storm)
 		rocks.track(f.pos)
-		cam.follow(f,dt,world,run.storm,controls.pressed("look"))
+		if run.mode!=Session.ATTRACT:
+			cam.follow(f,dt,world,run.storm,controls.pressed("look"))
 		if run.battle:
 			cockpit.panel.energy=run.battle.energy
 			cockpit.panel.weapon=run.battle.SHORT[run.battle.weapon]
@@ -265,6 +392,20 @@ func _process(dt: float) -> void:
 	hud.update(dt)
 	sound.render(run,cam,dt,suspended,run.mode==Session.ATTRACT)
 	frames+=1
+	if automated and frames==4 and opening_page!="":
+		if opening_page=="setup":
+			menu.set_screen(Menu.SETUP)
+		elif opening_page=="guide":
+			menu.set_screen(Menu.GUIDE)
+		elif opening_page=="map":
+			_pause(Menu.MAP)
+		elif opening_page=="pause":
+			_pause(Menu.BREAK)
+		elif opening_page=="confirm":
+			menu.set_screen(Menu.CONFIRM)
+		menu.tab=clampi(int(arg("--tab","0")),0,3)
+		menu.focus=clampi(int(arg("--focus","0")),0,menu._count()-1)
+		menu.queue_redraw()
 	if shots!="" and frames==int(arg("--frame","30")):
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
@@ -275,6 +416,8 @@ func _process(dt: float) -> void:
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_WM_CLOSE_REQUEST:
 		close_game()
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not automated and run.active and menu.state==Menu.OFF:
+		_pause(Menu.BREAK)
 
 func close_game(code:=0) -> void:
 	if closing:

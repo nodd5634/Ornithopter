@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<rect x="3" y="3" width="250" height="250" rx="45" fill="#111b20"/>
+<g id="left" fill="#f2ad5f"><path d="M120 112 23 48 40 72 120 122Z"/><path d="M120 129 27 86 43 110 120 139Z"/><path d="M120 146 37 123 55 145 120 156Z"/><path d="M120 164 53 158 69 178 120 174Z"/></g>
+<use href="#left" transform="translate(256 0) scale(-1 1)"/>
+<path fill="#ffedc8" d="M128 71 134 153 128 211 122 153Z"/></svg>
