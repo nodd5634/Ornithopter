@@ -14,7 +14,7 @@ const BRASS := Color("b48854")
 const RUST := Color("b45120")
 const FLAME := Color("ff7f2e")
 const CYAN := Color("79ecf5")
-const STATIONS := [-1.65,-.41,.83,2.07]
+const Hardware = preload("res://scripts/wing_hardware.gd")
 
 static func stencil(k: Kit, center: Vector3, x: Vector3, y: Vector3, ink: Color) -> void:
 	# Open stencil 08. Bevelled ends keep the cuts legible at steep angles.
@@ -62,24 +62,7 @@ static func assemble(k: Kit) -> void:
 			k.beam(Vector3(s*(.513-.012*j),.29,5.29+.176*j),Vector3(s*(.466-.012*j),.578,5.49+.17*j),.058,.037,SATIN)
 		for j in 3:
 			k.tube(Vector3(s*(.328-j*.025),.58,6.02+j*.20),Vector3(s*(.328-j*.025),.58,6.086+j*.20),.099,BRASS,8)
-		# Wing drive pods and pneumatic actuators.
-		for i in range(4):
-			var z: float = STATIONS[i]
-			var center := Vector3(s*1.45,.72,z)
-			k.coat(.74,.36)
-			k.tube(center-Vector3.UP*.47,center-Vector3.UP*.24,.28,SATIN,12,.32)
-			k.tube(center+Vector3.UP*.36,center+Vector3.UP*.39,.144,BASALT,12)
-			k.tube(center+Vector3.UP*.398,center+Vector3.UP*.415,.072,ALLOY,6)
-			k.rim(center+Vector3.UP*.316,Vector3.UP,.297,.031,INK,24)
-			for bolt in 6:
-				var ang := PI*bolt/3
-				var p := center+Vector3(.267*cos(ang),.312,.267*sin(ang))
-				k.tube(p,p+Vector3.UP*.024,.025,ALLOY,6)
-			k.tube(center+Vector3(0,-.23,-.26),Vector3(s*.72,.69,z-.33),.084,BLACK_METAL,8)
-			k.tube(center+Vector3(0,-.26,-.28),Vector3(s*.98,.63,z-.31),.054,BRASS,8)
-			k.tube(center+Vector3(-s*.02,.166,.28),Vector3(s*.8,1.06,z+.38),.055,INK,8)
-			k.tube(center+Vector3(-s*.19,.197,.29),Vector3(s*.8,1.06,z+.38),.042,SILVER,8)
-			k.tube(Vector3(s*.82,1.12,z-.14),Vector3(s*.82,1.12,z+.16),.077,BRASS,8)
+		Hardware.shoulders(k,s)
 		_engine(k,s)
 		_weapons(k,s)
 		_nose(k,s)

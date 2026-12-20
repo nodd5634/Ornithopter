@@ -48,13 +48,16 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	draw_polyline([center+Vector2(-63,0),center+Vector2(-20,0),center+Vector2(0,16),center+Vector2(20,0),center+Vector2(63,0)],GOLD,5,true)
 	glyph(COND,"%03d°"%posmod(roundi(rad_to_deg(f.yaw)),360),399,241,43,PEARL,226,HORIZONTAL_ALIGNMENT_CENTER)
-	for i in 4:
-		var alpha := lerpf(1.42,(i-1.36)*.23,f.span)
-		for s in [-1,1]:
-			var root := Vector2(857+s*12,111+i*9)
-			draw_line(root,root+Vector2(s*cos(alpha),sin(alpha))*111.,LIT if f.span>.75 else GOLD,5,true)
+	for ch in 4:
+		var sign_x:=-1. if ch<2 else 1.
+		var order:=1. if ch%2==0 else -1.
+		for layer in [-1.,1.]:
+			var angle:=lerpf(1.39,layer*(.069+f.drive.opening(ch,f.span)*.73)+order*.097,f.span)
+			var origin:=Vector2(857+sign_x*16.,125.+order*6.+layer*12.)
+			draw_line(origin,origin+Vector2(sign_x*cos(angle),sin(angle))*103.,LIT if f.span>.75 else GOLD,4,true)
+			draw_circle(origin,4.5,PEARL)
 	draw_rect(Rect2(849,78,16,92),PEARL)
-	glyph(MONO,"02  /  SYSTEM",729,36,24)
+	glyph(MONO,"%02d°  /  %.1f Hz"%[roundi(rad_to_deg(f.drive.tilt)),f.freq],729,36,24)
 	bar(730,52,272,8,f.health*.01,GOLD if f.health<35 else LIT)
 	bar(730,186,272,7,energy*.01,GOLD)
 	glyph(MONO,weapon,733,234,28,LIT)

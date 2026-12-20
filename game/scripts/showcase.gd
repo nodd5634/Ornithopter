@@ -41,8 +41,14 @@ func step(s: Session,cam: Rig,dt: float) -> void:
 	f.airspeed=86.
 	f.engine=.62+.131*sin(t*.58)
 	f.freq=2.49+.51*cos(t*.81)
-	f.phase=1.3+sin(t*.81)*.78+t*4.5
-	f.amplitude=.083+.054*sin(.46*t)
+	f.amplitude=.287+.042*sin(.46*t)
+	var d:=f.drive
+	d.cruise=.73+.24*sin(t*.24)
+	d.tilt=(1.-d.cruise)*d.HOVER_TILT
+	d.stroke=f.amplitude
+	for i in 4:
+		d.hz[i]=f.freq
+		d.phase[i]=1.46+sin(t*.81)*.38+t*5.2+2.59*(i&1)+d.side(i)*.046
 	f.span=1.
 	f.wind=Vector3(8.,0.,-4.)
 	var view_angle := angle+.073*sin(t*.174)

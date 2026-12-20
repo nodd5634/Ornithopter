@@ -41,12 +41,20 @@ func _initialize() -> void:
 	c.drive = 1
 	c.boost = true
 	tick(7.1)
-	check(f.speed >135 and not f.dead and f.gliding,"boost and automatic glide",[f.speed,f.height,f.freq])
+	check(f.speed>135 and not f.dead and not f.gliding and f.freq>3. and f.amplitude>.13,"powered cruise",[f.speed,f.height,f.freq])
 	c.yaw = 1
-	tick(1.65)
-	check(f.yaw>1 and f.bank>.3 and not f.dead,"turn",[f.yaw,f.bank,f.vel])
-	check(absf(f.differential)>.1,"asymmetric actuators",f.differential)
+	# Compare the actual track with the nose. At cruise, a 57 degree pivot
+	# in 1.65 s (the v1.0 acceptance test) would skid through the turn.
+	var max_rpm_gap:=0.
+	for i in 198:
+		f.step(DT,c,terrain)
+		max_rpm_gap=maxf(max_rpm_gap,absf(f.drive.hz[0]-f.drive.hz[2]))
+	var track:=atan2(f.vel.x,-f.vel.z)
+	check(f.yaw>.18 and f.yaw<.57 and f.bank>.65 and track>.14 and absf(track-f.yaw)<.20 and not f.dead,"bounded cruise turn",[f.yaw,f.bank,track])
+	check(max_rpm_gap>.40,"asymmetric actuators",max_rpm_gap)
 	c.clear()
+	tick(1.1)
+	check(f.gliding and f.speed>120. and f.freq<.65,"power-off automatic glide",[f.speed,f.freq,f.collective])
 	c.brake = true
 	tick(10.0)
 	check(f.speed<3.0 and not f.dead, "inertial brake",[f.speed,f.pos,f.health])
@@ -59,7 +67,7 @@ func _initialize() -> void:
 	check(f.span==1 and absf(f.vel.y)<1.8 and f.height>250 and not f.dead,"recovery",[f.height,f.vel.y,f.pitch])
 	f.toggle_partial()
 	tick(1.25)
-	check(absf(f.span-.62)<.01 and f.height>200, "partial span", [f.span,f.vel.y])
+	check(absf(f.span-.62)<.01 and f.height>200 and f.vel.y< -1.1, "partial span descent", [f.span,f.vel.y])
 	begin(95)
 	f.gear_target = true
 	c.climb = -.13
@@ -86,18 +94,19 @@ func _initialize() -> void:
 	c.bank = 1
 	c.pitch = .3
 	tick(1.5)
-	check(absf(f.bank)>1.55 and f.pitch>.25, "manual bank and pitch",[f.bank,f.pitch])
+	check(absf(f.bank)>1.55 and f.omega.x>.29 and f.omega.z>2.55 and absf(f.axes.determinant()-1.)<.0001, "simultaneous local pitch and roll",[f.bank,f.pitch,f.omega])
 	begin(150)
 	tick(9,1.0)
 	check(f.height>125 and f.pos.is_finite() and f.wind.length()>10, "storm",[f.wind,f.pos])
 	begin(110)
 	c.drive = -1
 	tick(2)
-	check(f.vel.z>18.0, "reverse", f.vel)
+	check(f.vel.z>8.0 and f.vel.z<18., "limited reverse thrust", f.vel)
+	begin(110)
 	c.clear()
 	c.strafe = -1
 	tick(2)
-	check(f.vel.x< -14.0, "lateral", f.vel)
+	check(f.vel.x< -3.0 and f.vel.x> -11. and f.bank<-.17, "low speed banked translation", [f.vel,f.bank])
 	begin(90)
 	f.aid_hover=false
 	c.drive=1

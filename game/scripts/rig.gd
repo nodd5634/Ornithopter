@@ -16,7 +16,10 @@ var boom := 23.7
 var shake := .55
 var impulse := 0.0
 var heading := 0.0
-var elevation := 0.0
+var carrier := Basis.IDENTITY
+var horizon := Basis.IDENTITY
+var chase_strength := .31
+var clearance_blend := 0.
 var roll := 0.0
 var clock := 0.0
 var reset := true
@@ -67,6 +70,31 @@ func _safe_position(pivot: Vector3, eye: Vector3, world: Planet) -> Vector3:
 	limited.y = maxf(limited.y,world.surface(limited)+.73)
 	return limited
 
+func _transport(f: Flight, dt: float, gain: float) -> Basis:
+	# Parallel transport through the poles. Yaw and bank both wrap at the
+	# vertical, so an Euler chase flips at the top of even a perfect loop.
+	if reset:
+		carrier=f.axes if absf(f.forward.y)>.94 else Basis.looking_at(f.forward,Vector3.UP)
+		horizon=carrier
+		heading=f.yaw
+	var delta := Quaternion(-carrier.z,f.forward)
+	carrier=(Basis(delta)*carrier).orthonormalized()
+	var world_up := Vector3.UP.slide(f.forward)
+	var follows_loop := carrier.y.dot(f.axes.y)>.60 and (f.axes.y.y<.24 or absf(f.forward.y)>.68)
+	if world_up.length_squared()>.008 and not follows_loop:
+		var unwind := carrier.y.signed_angle_to(world_up.normalized(),f.forward)
+		var rate := clampf(unwind*3.4,-2.13,2.13)
+		carrier=carrier.rotated(f.forward,rate*dt)
+	horizon=horizon.slerp(carrier,gain).orthonormalized()
+	# Looking across the wing plane reveals the bank but keeps the desert
+	# readable. Sine is continuous even when the aircraft rolls past 180°.
+	var lean := f.axes.y.dot(carrier.x)*chase_strength
+	roll=lerpf(roll,lean,1. if reset else 1.-exp(-dt*6.8))
+	var flat := Vector2(f.forward.x,f.forward.z)
+	if flat.length_squared()>.075:
+		heading=lerp_angle(heading,f.yaw,minf(gain,.112))
+	return horizon
+
 func follow(f: Flight, dt: float, world: Planet, storm: float, freelook := false) -> void:
 	clock += dt
 	var fast := smoothstep(12,208,f.speed)
@@ -84,20 +112,20 @@ func follow(f: Flight, dt: float, world: Planet, storm: float, freelook := false
 		target_fov = 76.+fast*6.
 	else:
 		var gain := 1.0 if reset else 1.-exp(-dt*7.3)
-		heading = lerp_angle(heading,f.yaw,gain)
-		elevation = lerpf(elevation,f.pitch,gain)
-		roll = lerp_angle(roll,f.bank,gain*.81 if not reset else 1.)
-		lead = lead.lerp(f.accel.limit_length(30.),gain*.74)
-		var pursuit := Basis(Vector3.UP,-heading)*Basis(Vector3.RIGHT,elevation*.923)
-		var offset := pursuit*Vector3(0,5.29+fast,boom+fast*2.2)*zoom
-		var focus := f.pos+pursuit*Vector3(0,3.31,-1.73)
-		var view_roll := clampf(roll*.265,-.52,.52)
+		var pursuit := _transport(f,dt,gain)
+		lead=lead.lerp(f.accel.limit_length(38.),gain*.74)
+		var projected_bank := absf(f.axes.x.dot(pursuit.y))
+		var frame_wing := maxf(smoothstep(.44,.96,projected_bank),smoothstep(.8,2.38,absf(f.omega.z)))
+		clearance_blend=lerpf(clearance_blend,frame_wing*f.span,1. if reset else 1.-exp(-dt*(8.6 if frame_wing>clearance_blend else 2.84)))
+		var offset := pursuit*Vector3(0,5.29+fast,boom+fast*2.2+clearance_blend*7.6)*zoom
+		var focus := f.pos+pursuit*Vector3(0,3.31-clearance_blend*1.83,-1.73)
+		var view_roll := roll
 		if freelook and mode==CHASE:
-			offset = Basis(Vector3.UP,orbit.x-f.yaw)*Basis(Vector3.RIGHT,-orbit.y)*Vector3.BACK*boom*zoom
+			offset = pursuit*Basis(Vector3.UP,orbit.x)*Basis(Vector3.RIGHT,-orbit.y)*Vector3.BACK*boom*zoom
 			focus = f.pos
 			view_roll = 0
 		elif mode==ORBIT:
-			offset = Basis(Vector3.UP,orbit.x)*Basis(Vector3.RIGHT,-orbit.y)*Vector3.BACK*boom*zoom
+			offset = Basis(Vector3.UP,orbit.x)*Basis(Vector3.RIGHT,-orbit.y)*Vector3.BACK*(boom+2.2)*zoom
 			target_fov = 50.0
 			focus = f.pos+Vector3.UP*.25
 			view_roll = 0
@@ -118,9 +146,9 @@ func follow(f: Flight, dt: float, world: Planet, storm: float, freelook := false
 			eye = f.pos+pursuit*Vector3(16.,-1.4,15.)*zoom
 		eye = _safe_position(f.pos,eye,world)
 		eye += tremor*vibration
-		var up := pursuit.y.rotated(-pursuit.z,view_roll)
+		var up := (Vector3.UP if mode in [ORBIT,FILM] else pursuit.y).rotated(-pursuit.z,view_roll)
 		if absf((focus-eye).normalized().dot(up))>.986:
-			up = pursuit.z
+			up = pursuit.z if absf((focus-eye).normalized().dot(pursuit.z))<.95 else pursuit.x
 		look_at_from_position(eye,focus+tremor*vibration*.24,up)
 	if augment:
 		target_fov *= .70

@@ -4,8 +4,8 @@ const Course = preload("res://scripts/course.gd")
 const BASE_NAV := ["여명 분지","황토 절벽","동쪽 고원","남동쪽 사구","남서쪽 관문","북쪽 수로","폐광 능선","남부 저지대"]
 const MANUAL := [
 	["이륙과 정지","날개를 펼친 뒤 상승을 누르세요. 상승을 놓으면 관성으로 더 솟은 다음 고도가 안정됩니다. 호버 보조는 수평 이동을 줄입니다."],
-	["선회와 활공","마우스는 기수, 방향키는 피치와 롤을 제어합니다. 전진 속도가 충분하면 날갯짓이 줄고 활공합니다. 순항 중에는 에어 브레이크로 멈추세요."],
-	["날개와 급강하","부분 전개는 양력과 항력을 함께 낮춥니다. 완전히 접으면 자유낙하합니다. 재전개에는 시간이 걸리므로 높은 곳에서 먼저 연습하세요."],
+	["경사 선회와 곡예","마우스는 기수, 좌우 기울이기는 뱅크를 제어합니다. 가속과 기울이기로 롤, 가속과 상승으로 기수를 계속 당깁니다. 기동 훈련에서 연습하세요."],
+	["날개와 급강하","위아래 날개가 모이고 벌어지며 호버와 순항 사이에서 구동축이 기울어집니다. 날개를 접으면 양력이 사라집니다. 다시 펴고 기수를 수평으로 맞추세요."],
 	["착륙과 정비","평지 위에서 속도를 낮춰 기어를 내리고 가속 없이 하강하세요. 고도 유지가 켜져 있으면 자동 감속합니다. 착륙장에 정지하면 수리와 보급이 진행됩니다."],
 	["조종석과 카메라","추적, 조종석, 자유 관찰, 시네마틱, 측면, 하부 순으로 전환됩니다. 자유 관찰에서는 마우스로 궤도를 바꾸고 휠로 거리를 조절합니다."],
 	["항법과 날씨","지도에서 기지를 선택하면 비행 화면에 방향과 거리가 표시됩니다. 자유 비행과 시네마틱에서 시간대, 모래폭풍과 잠행종을 직접 바꿀 수 있습니다."]]
@@ -53,7 +53,7 @@ func _bindings() -> void:
 		label(KR,Profile.LABELS[key],start+14,y,18,ink)
 		label(HEAD,profile.key_label(key),rect.end.x-16,y,18,ink,RIGHT,rw*.44)
 		hit(rect,i)
-	var hint:="마우스 이동으로 기수 조절    ·    휠로 외부 시점 거리 조절    ·    Esc 일시 정지"
+	var hint:="마우스  기수 조종    ·    %s + %s / %s  연속 롤    ·    %s + %s / %s  피치 회전    ·    Esc  일시 정지"%[profile.key_label("boost"),profile.key_label("bank_l"),profile.key_label("bank_r"),profile.key_label("boost"),profile.key_label("up"),profile.key_label("down")]
 	label(KR,hint,84,h-106.,17,DISCREET)
 
 func _gamepad() -> void:
@@ -68,7 +68,7 @@ func _gamepad() -> void:
 		_item_back(rect,false)
 		label(HEAD,item[0],rect.position.x+7.,rect.position.y+43.,20,PARCHMENT)
 		label(KR,item[1],rect.end.x-11.,rect.position.y+43.,20,ICE,RIGHT,rect.size.x*.62)
-	label(KR,"메뉴에서는 왼쪽 스틱이나 십자키로 이동하고 A로 선택합니다. B는 뒤로 가기입니다.",83,h-129.,19,DISCREET)
+	label(KR,"LS를 누른 채 왼쪽 스틱으로 롤, RT / LT로 피치 회전   ·   메뉴에서 A 선택, B 뒤로 가기",83,h-129.,19,DISCREET)
 
 func _manual() -> void:
 	var entries: Array=MANUAL if tab==2 else TACTICS

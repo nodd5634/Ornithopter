@@ -140,10 +140,13 @@ func render(s: Session,cam: Rig,delta: float,paused: bool,menu: bool) -> void:
 	var music: float=o.music*.01*(.59 if menu else (.24 if s.mode==Session.CINEMA else 0.))
 	var rate:=f.freq
 	var air_force:=f.amplitude*2.6*minf(1.,rate*.66)
+	var load:=smoothstep(1.3,4.1,f.g_load)*smoothstep(14.,80.,f.airspeed)
+	var flutter:=absf(f.drive.differential)*.22+absf(f.drive.vane[0]-f.drive.vane[2])*.046
+	var pulse:=.91+.085*cos(f.drive.phase[0]*2.)+.038*cos(f.drive.phase[3]*2.)
 	var rumble: float=s.worm.rumble if s.worm else 0.
-	_blend("rotor",power*(.18+.366*f.engine),.68+f.engine*.762+speed*.086,k)
-	_blend("wings",power*minf(.716,.042*f.span+.671*air_force),rate*.25,k)
-	_blend("wind",ambience*(.096+.474*speed+.101*altitude),.73+.368*speed+.147*altitude,k)
+	_blend("rotor",power*(.18+.35*f.engine+load*.102),.68+f.engine*.74+speed*.086+load*.093,k)
+	_blend("wings",power*pulse*minf(.735,.032*f.span+.69*air_force+flutter),rate*.25+flutter*.31,k)
+	_blend("wind",ambience*(.096+.44*speed+.095*altitude+.23*load),.73+.368*speed+.147*altitude+.19*load,k)
 	_blend("storm",ambience*.81*s.storm,.76+.32*s.storm,k)
 	_blend("cabin",cabin_blend*.284*play_gain*o.engine*.01,.97+.063*f.engine,k)
 	_blend("field",.29*play_gain*o.effects*.01 if s.battle and s.battle.shield else 0.,1.,k)

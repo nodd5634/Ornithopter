@@ -1,0 +1,142 @@
+extends RefCounted
+
+## Four independent crankshafts. Channels 0..3 are port front, port rear,
+## starboard front, starboard rear. Each drives a mirrored upper/lower pair.
+## Rotational controls use cycle-averaged power and pitch, never render frames.
+const STATIONS := [-1.21, 1.24]
+const LENGTHS := [12.86, 12.22]
+const ROOT_Y := .53
+const GAP := .665
+const HOVER_TILT := .776
+const RPM_TRAVEL := .31
+const INCIDENCE_TRAVEL := .29
+const MAX_RATE := 8.75
+
+var phase := PackedFloat64Array([.0,2.51,.0,2.51])
+var hz := PackedFloat64Array([0.,0.,0.,0.])
+var rpm := PackedFloat64Array([0.,0.,0.,0.])
+var vane := PackedFloat64Array([0.,0.,0.,0.])
+var cruise := 0.
+var tilt := 0.
+var stroke := 0.
+var rate := 0.
+var differential := 0.
+var torque := Vector3.ZERO
+var average := 0.
+var limits := 0.
+var cycle := 0.
+
+static func side(ch: int) -> float:
+	return -1. if ch<2 else 1.
+
+static func front(ch: int) -> float:
+	return 1. if (ch&1)==0 else -1.
+
+static func mount(ch: int) -> Vector3:
+	return Vector3(side(ch)*(2.12 if (ch&1)==0 else 1.96),ROOT_Y,STATIONS[ch&1])
+
+func start(airborne: bool) -> void:
+	rate=4.82 if airborne else 0.
+	stroke=.275 if airborne else .0
+	tilt=HOVER_TILT if airborne else 0.
+	hz.fill(rate)
+
+func transition(dt: float, along: float, speed: float, drive: float, brake: bool, extension: float) -> void:
+	# Only forward airflow can carry the wings in cruise. A stall or backslide
+	# hands control back to the oblique stroke, even with high groundspeed.
+	var advancing := smoothstep(10.,83.,along)
+	var wanted := advancing*clampf(along/maxf(1.,speed)*1.18,0.,1.)
+	if drive>0. and not brake:
+		wanted += (1.-wanted)*drive*.37
+	cruise=move_toward(cruise,wanted,dt*(1.51 if brake else 1.12))
+	tilt=HOVER_TILT*(1.-cruise)*smoothstep(.52,.98,extension)
+
+func mix_controls(dt: float, demand: Vector3) -> Vector3:
+	# A cross-fade of gains would lose one degree of freedom halfway between
+	# modes. Rotate the roll/yaw axes in actuator space and use its transpose
+	# to convert the *delivered*, travel-limited authority back to moments.
+	var a := cruise*PI*.5
+	var c := cos(a)
+	var s := sin(a)
+	var rpm_diff := c*demand.z+s*demand.y
+	var vane_diff := c*demand.y-s*demand.z
+	var rpm_long := demand.x*c
+	var vane_long := demand.x*s
+	var rpm_lat := 0.
+	var inc_lat := 0.
+	var rpm_fb := 0.
+	var inc_fb := 0.
+	limits=0.
+	for i in 4:
+		var lateral := -side(i)
+		var longitudinal := front(i)
+		var dr := lateral*rpm_diff+longitudinal*rpm_long
+		var di := lateral*vane_diff+longitudinal*vane_long
+		limits=maxf(limits,maxf(absf(dr),absf(di)))
+		rpm[i]=move_toward(rpm[i],clampf(dr,-1.,1.),dt*14.5)
+		vane[i]=move_toward(vane[i],clampf(di,-1.,1.),dt*21.)
+		rpm_lat+=lateral*rpm[i]*.25
+		inc_lat+=lateral*vane[i]*.25
+		rpm_fb+=longitudinal*rpm[i]*.25
+		inc_fb+=longitudinal*vane[i]*.25
+	differential=rpm_lat
+	torque=Vector3(c*rpm_fb+s*inc_fb, s*rpm_lat+c*inc_lat, c*rpm_lat-s*inc_lat)
+	return torque
+
+func cycle_step(dt: float, target_rate: float, target_stroke: float, span: float, clearance: float) -> void:
+	var free := smoothstep(.52,.96,span)
+	rate=lerpf(rate,target_rate*free,1.-exp(-dt*9.3))
+	stroke=lerpf(stroke,target_stroke*free,1.-exp(-dt*9.6))
+	# A lower blade must not plough through its own pad during spin-up.
+	# The compact stroke opens out immediately once there is clearance.
+	var reserve := maxf(.04,clearance+ROOT_Y-GAP-.45)
+	stroke=minf(stroke,reserve/(LENGTHS[0]*1.18*maxf(.7,cos(tilt))))
+	average=0.
+	cycle=fposmod(cycle+rate*dt*TAU,TAU)
+	for i in 4:
+		var neutral := cycle+(.0 if (i&1)==0 else 2.51)
+		# Independent RPM integrates to independent phase. Synchronise gently
+		# when the differential is released, never teleport the crank.
+		var lock := wrapf(neutral-phase[i],-PI,PI)*.34*(1.-absf(rpm[i]))
+		hz[i]=clampf(rate*(1.+rpm[i]*RPM_TRAVEL)+lock*minf(rate*.37,1.),0.,MAX_RATE)
+		phase[i]=fposmod(phase[i]+hz[i]*TAU*dt,TAU)
+		average+=hz[i]*.25
+
+func spread(ch: int, extension: float, speed: float) -> float:
+	# The forward shafts stow outside the aft ones. During the last part of
+	# the cycle the yokes level first so that the spars clear the tail.
+	var parked := 1.292 if (ch&1)==0 else 1.422
+	var flying := (-.175 if (ch&1)==0 else .112)+.18*smoothstep(37.,176.,speed)
+	return lerpf(parked,flying,smoothstep(.0,.945,extension))
+
+func yoke(ch: int, extension: float, speed: float) -> Transform3D:
+	var swivel := Basis(Vector3.UP,-side(ch)*spread(ch,extension,speed))
+	return Transform3D(swivel*Basis(Vector3.RIGHT,-tilt),mount(ch))
+
+func opening(ch: int, span: float, offset := 0.) -> float:
+	var active := smoothstep(.54,.99,span)
+	var t := phase[ch]+TAU*hz[ch]*offset
+	var rest := lerpf(.014,.032+.016*front(ch),active)
+	# One crank, two opposite motions: no paths through the other blade.
+	return rest+active*stroke*(.549+.502*sin(t))*(1.+rpm[ch]*.105)
+
+func feather(ch: int, layer: float, span: float, offset := 0.) -> float:
+	var t := phase[ch]+TAU*hz[ch]*offset
+	var dynamic_pitch := layer*cos(t)*minf(.56,stroke*1.73)
+	return lerpf(.14,.059+dynamic_pitch+vane[ch]*INCIDENCE_TRAVEL,smoothstep(.52,1.,span))
+
+func blade_local(ch: int, layer: float, span: float, offset := 0.) -> Transform3D:
+	var sweep_axis := Vector3.BACK
+	var hinge := Basis(sweep_axis,side(ch)*layer*opening(ch,span,offset))
+	var chord := Basis(Vector3.RIGHT,feather(ch,layer,span,offset))
+	return Transform3D(hinge*chord,Vector3(side(ch)*.32,layer*GAP,0.))
+
+func tip(ch: int, layer: float, span: float, speed: float, fraction:=1.) -> Vector3:
+	var x:float=LENGTHS[ch&1]*fraction
+	var y:=.087*fraction*fraction+.035*sin(fraction*PI)+x*x*flex(ch,layer,span)
+	var z:=.72*pow(fraction,3.)-.17*fraction
+	return yoke(ch,span,speed)*blade_local(ch,layer,span)*Vector3(side(ch)*x,y,z)
+
+func flex(ch: int, layer: float, span: float, offset := 0.) -> float:
+	var t := phase[ch]+TAU*hz[ch]*offset
+	return -layer*.009*stroke*cos(t-.32)*smoothstep(.6,1.,span)

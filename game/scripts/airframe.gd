@@ -1,6 +1,6 @@
 extends Node3D
 
-## S-08 "Kestrel". Rigid fuselage, eight shoulder gimbals and retractable skids.
+## S-08 "Kestrel". Rigid fuselage, four double-acting saddles and retractable skids.
 const Kit = preload("res://scripts/fabricator.gd")
 const Details = preload("res://scripts/airframe_details.gd")
 const Flight = preload("res://scripts/flight.gd")
@@ -17,12 +17,13 @@ const BRASS := Color("b1824d")
 const STRIPE := Color("ce6022")
 const LIGHT := Color("9fe8ec")
 const PLUME := Color("ffb461")
-const FOIL := Color("626664")
+const FOIL := Color("4c5354")
 
-const STATIONS := [-1.65,-.41,.83,2.07]
-const LENGTHS := [11.7,13.2,12.3,10.5]
-const SWEEP := [-.28,-.044,.172,.42]
-
+const Drive = preload("res://scripts/wing_drive.gd")
+const Hardware = preload("res://scripts/wing_hardware.gd")
+const GHOSTS := 3
+var yokes: Array[MeshInstance3D] = []
+var cranks: Array[MeshInstance3D] = []
 var metal: ShaderMaterial
 var wings: Array[MeshInstance3D] = []
 var legs: Array[MeshInstance3D] = []
@@ -74,26 +75,29 @@ func build(texture: Texture2D) -> void:
 		k.tube(Vector3(s*1.05,-.67,-4.56),Vector3(s*1.05,-.67,-4.91),.107,STEEL,8)
 		k.extrude([Vector3(s*.23,.29,6.22),Vector3(s*.38,.35,7.84),Vector3(s*1.32,1.77,8.51),Vector3(s*1.21,1.73,8.08)],Vector3(s*.095,-.070,0),STEEL)
 		k.extrude([Vector3(s*.19,.37,6.56),Vector3(s*.32,.42,7.77),Vector3(s*2.73,.56,8.51),Vector3(s*2.67,.52,8.09)],Vector3(0,.074,0),ARMOUR)
-		for i in range(4):
-			var z: float = STATIONS[i]
-			var center := Vector3(s*1.45,.72,z)
-			k.beam(Vector3(s*.78,.27,z+.14),center,.63,.43,STEEL)
-			k.tube(center-Vector3.UP*.31,center+Vector3.UP*.275,.364,BLACK,12)
-			k.tube(center+Vector3.UP*.24,center+Vector3.UP*.31,.329,BRASS,12)
-			k.tube(center+Vector3.UP*.31,center+Vector3.UP*.358,.235,ARMOUR,12)
-			var blade := _blade(i,s)
-			var moving := blade.install(self,metal,"Wing_%d_%d"%[s,i])
-			moving.position = center
-			wings.append(moving)
-			for j in 2:
-				var ghost := MeshInstance3D.new()
-				ghost.mesh = moving.mesh
-				ghost.name = "Slipstream_%d_%d_%d"%[s,i,j]
-				ghost.material_override = blade_material
-				ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				add_child(ghost)
-				ghost.position = center
-				traces.append(ghost)
+		for station in 2:
+			var key := ("Port" if s<0 else "Starboard")+("_Fore" if station==0 else "_Aft")
+			var rocker := Hardware.rocker(s).install(self,metal,key+"_Yoke")
+			yokes.append(rocker)
+			cranks.append(Hardware.cam_disk(s).install(rocker,metal,"Eccentric"))
+			var blade := _blade(station,s).mesh()
+			for tier in ["Upper","Lower"]:
+				var moving := MeshInstance3D.new()
+				moving.mesh=blade
+				moving.name=tier
+				moving.material_override=metal
+				moving.set_instance_shader_parameter("spar_length",Drive.LENGTHS[station])
+				moving.extra_cull_margin=.88
+				rocker.add_child(moving)
+				wings.append(moving)
+				for j in GHOSTS:
+					var ghost := MeshInstance3D.new()
+					ghost.mesh=blade
+					ghost.name=tier+"_Trace_"+str(j)
+					ghost.material_override=blade_material
+					ghost.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					rocker.add_child(ghost)
+					traces.append(ghost)
 		for j in range(2):
 			var leg := Kit.new()
 			leg.tube(Vector3.ZERO,Vector3(s*.96,-1.51,.39),.105,STEEL,8,.072)
@@ -110,20 +114,20 @@ func build(texture: Texture2D) -> void:
 
 func _blade(i: int, s: int) -> Kit:
 	var k := Kit.new()
-	var length: float = LENGTHS[i]
+	var length: float = Drive.LENGTHS[i]
 	k.coat(.71,.34)
 	k.tube(Vector3.ZERO,Vector3(s*1.61,.025,0),.176,CARBON,10,.123)
 	k.tube(Vector3.ZERO,Vector3(s*.39,0,0),.231,ARMOUR,10,.26)
 	k.tube(Vector3(s*.45,0,0),Vector3(s*.73,0,0),.21,BRASS,10)
 	for j in [-1,1]:
 		k.tube(Vector3(s*.38,0,.18*j),Vector3(s*2.35,0,.26*j),.055,STEEL,7,.029)
-	var cuts := [.063,.146,.265,.55,.826,.866,.932,.988,1.]
-	var widths := [.163,.391,.519,.502,.394,.373,.276,.126,.018]
+	var cuts := [.063,.146,.265,.55,.817,.841,.932,.988,1.]
+	var widths := [.163,.39,.511,.478,.377,.363,.281,.132,.024]
 	var prev: Array[Vector3] = []
 	for j in cuts.size():
 		var t: float = cuts[j]
 		var w: float = widths[j]
-		var origin := Vector3(s*length*t,.28*t*t+.075*sin(t*PI),.64*t*t*t-.14*t)
+		var origin := Vector3(s*length*t,.087*t*t+.035*sin(t*PI),.72*t*t*t-.17*t)
 		var h := (.085-.053*t)
 		var row: Array[Vector3] = [origin+Vector3(0,0,-w),origin+Vector3(0,h,-w*.48),origin+Vector3(0,h*.8,w*.77),origin+Vector3(0,-h*.47,w),origin+Vector3(0,-h*.92,-w*.78)]
 		if j>0:
@@ -159,39 +163,33 @@ func _blade(i: int, s: int) -> Kit:
 	k.tube(Vector3(s*.87,.149,.10),Vector3(s*3.07,.15,.226),.049,EDGE,6,.026)
 	k.tube(Vector3(s*1.57,.125,-.247),Vector3(s*1.57,.125,.24),.083,BLACK,8)
 	k.lamp(3.35)
-	k.tube(Vector3(s*length*.937,.26,.49),Vector3(s*length*.969,.265,.49),.048,Color("ff4c27") if s<0 else Color("96ffd7"),6)
+	k.tube(Vector3(s*length*.937,.082,.416),Vector3(s*length*.969,.092,.487),.048,Color("ff4c27") if s<0 else Color("96ffd7"),6)
 	return k
 
 func animate(f: Flight, dt: float) -> void:
 	position = f.pos
 	basis = f.axes
 	phase_clock += dt
-	var open := smoothstep(.0,1.,f.span)
-	for index in wings.size():
-		var i := index%4
-		var s := -1.0 if index<4 else 1.0
-		var phase := f.phase + float(i)*1.69 + s*f.differential*.33
-		var flap := sin(phase)*f.amplitude*(1.-s*f.differential)
-		var sweep := lerpf(PI*.5-.036*(3-i),SWEEP[i]+smoothstep(40.,185.,f.airspeed)*.19,open)
-		var dihedral := lerpf(-.067+.033*i,.084+.024*i,open)
-		var feather := lerpf(.88,.064+cos(phase)*f.amplitude*.74,open)
-		var wing := wings[index]
-		wing.basis = Basis(Vector3.UP,-s*sweep)*Basis(Vector3.BACK,s*(dihedral+flap))*Basis(Vector3.RIGHT,feather)
-		wing.position.y = .72+(1-open)*(i-1.35)*.22
-		var flex := -.015*f.amplitude*cos(phase-.28)
-		wing.set_instance_shader_parameter("flex",flex)
-		var blade_speed := absf(cos(phase))*f.freq*f.amplitude
-		for j in 2:
-			var trace := traces[index*2+j]
-			var alpha := blur*smoothstep(.16,1.32,blade_speed)*(.197-.087*j)
-			trace.visible = alpha>.008
-			if trace.visible:
-				var past := phase - f.freq*TAU*(j+1)*.0063
-				var old_flap := sin(past)*f.amplitude*(1.-s*f.differential)
-				trace.position = wing.position
-				trace.basis = Basis(Vector3.UP,-s*sweep)*Basis(Vector3.BACK,s*(dihedral+old_flap))*Basis(Vector3.RIGHT,feather)
-				trace.set_instance_shader_parameter("flex",flex)
-				trace.set_instance_shader_parameter("opacity",alpha)
+	var d := f.drive
+	for ch in 4:
+		yokes[ch].transform=d.yoke(ch,f.span,f.airspeed)
+		cranks[ch].rotation.x=d.phase[ch]*Drive.side(ch)
+		for tier in 2:
+			var layer := 1. if tier==0 else -1.
+			var index := ch*2+tier
+			var wing := wings[index]
+			wing.transform=d.blade_local(ch,layer,f.span)
+			wing.set_instance_shader_parameter("flex",d.flex(ch,layer,f.span))
+			var blade_speed := absf(cos(d.phase[ch]))*d.hz[ch]*d.stroke
+			for j in GHOSTS:
+				var trace := traces[index*GHOSTS+j]
+				var alpha := blur*smoothstep(.085,1.1,blade_speed)*(.172-.042*j)
+				trace.visible=alpha>.007 and f.span>.7
+				if trace.visible:
+					var back := -(j+1)*.0041
+					trace.transform=d.blade_local(ch,layer,f.span,back)
+					trace.set_instance_shader_parameter("flex",d.flex(ch,layer,f.span,back))
+					trace.set_instance_shader_parameter("opacity",alpha)
 	for i in legs.size():
 		legs[i].rotation.z = (-1. if i<2 else 1.)*(1.-smoothstep(0.,1.,f.gear))*-1.53
 		legs[i].visible = f.gear>.075

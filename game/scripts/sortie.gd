@@ -13,7 +13,10 @@ const COMBAT := 2
 const SURVIVAL := 3
 const CINEMA := 4
 const ATTRACT := 5
-const MODES := ["자유 비행","비행 훈련","전투 출격","생존 비행","시네마틱","격납고"]
+const SCHOOL := 6
+const School = preload("res://scripts/aerobatic_school.gd")
+var school: School
+const MODES := ["자유 비행","비행 훈련","전투 출격","생존 비행","시네마틱","격납고","기동 훈련"]
 const DAY_TIMES := [6.85,10.22,13.13,16.31,17.66,21.65]
 const TIME_SPEED := [0.,.0025,.012,.055]
 var world: Planet
@@ -65,6 +68,8 @@ func begin(selected: int, at := 0, override_height := -1.) -> void:
 	c.clear()
 	f=Flight.new()
 	var altitude := 110. if mode in [FREE,CINEMA,COMBAT,SURVIVAL] else 0.
+	if mode==SCHOOL:
+		altitude=620.
 	if override_height>=0:
 		altitude = override_height
 	f.start(world,world.site_pos(at),altitude)
@@ -74,7 +79,7 @@ func begin(selected: int, at := 0, override_height := -1.) -> void:
 	apply_assists()
 	hud=mode not in [CINEMA,ATTRACT]
 	active=true
-	hour=[16.31,9.12,15.31,16.65,17.02,16.7][mode]
+	hour=[16.31,9.12,15.31,16.65,17.02,16.7,16.71][mode]
 	weather_mode=profile.options.storm
 	storm=0.0
 	time=0.
@@ -108,24 +113,31 @@ func begin(selected: int, at := 0, override_height := -1.) -> void:
 		worm.init(world)
 	course=Course.new()
 	course.init(self)
+	school=null
+	if mode==SCHOOL:
+		school=School.new()
+		school.begin(self)
 	if mode==FREE:
-		notify("%s 전진    %s 상승    %s 날개 접기    %s 조작 안내"%[key("forward"),key("up"),key("wings"),key("help")],7.)
+		notify("%s 전진   %s · %s 기울이기   %s 상승   %s 조작법"%[key("forward"),key("bank_l"),key("bank_r"),key("up"),key("help")],7.)
 
 func key(label: String) -> String:
 	return profile.key_label(label)
 
 func apply_assists() -> void:
+	f.bank_limit=deg_to_rad(profile.options.bank_limit)
 	f.aid_level=profile.options.level
 	f.aid_damp=profile.options.stability
 	f.aid_height=profile.options.altitude
 	f.aid_hover=profile.options.hover and mode!=CINEMA
 	f.set_manual(profile.options.manual)
-	if mode==TRAINING:
+	if mode in [TRAINING,SCHOOL]:
 		f.aid_level=true
 		f.aid_damp=true
 		f.aid_height=true
-		f.aid_hover=true
+		f.aid_hover=mode!=SCHOOL
 		f.set_manual(false)
+		if mode==SCHOOL:
+			f.bank_limit=deg_to_rad(68.)
 
 func notify(msg: String, duration:=2.4) -> void:
 	tip=msg
@@ -139,6 +151,9 @@ func act(action: String) -> void:
 	if finished or f.dead:
 		return
 	match action:
+		"retry":
+			if school:
+				school.retry(self)
 		"cycle","lock","flare":
 			if battle!=null:
 				battle.act(action,self)
@@ -205,6 +220,10 @@ func warning_text() -> String:
 		return "상승 한계"
 	if f.span<.44:
 		return "즉시 날개 전개" if f.height<80.+absf(f.vel.y)*1.4 else "양력 상실"
+	if f.strike_cooldown>.0:
+		return "날개 접촉   ·   수평 회복"
+	if f.tip_clearance<1.8 and absf(f.bank)>.16 and f.speed>7.:
+		return "날개 끝 지상고 주의"
 	if f.height<16. and f.gear<.4 and f.vel.y< -1.7:
 		return "착륙 장치 확인"
 	if f.vel.y < -12. and f.height < 8. + pow(f.vel.y,2.)/27.:
@@ -268,7 +287,11 @@ func tick(dt: float) -> void:
 		elif weather_mode==0:
 			wanted_storm=smoothstep(.78,.99,sin(time*.019-1.8+f.pos.x*.00053-f.pos.z*.00028))
 	storm=move_toward(storm,wanted_storm,dt*.12)
+	var strikes:=f.strike_count
 	f.step(dt,c,world,storm)
+	if strikes!=f.strike_count:
+		emit("land",f.last_strike,f.vel,16.)
+		emit("hit",f.last_strike,f.vel,.37)
 	total_distance+=dt*f.speed
 	wind_peak=maxf(wind_peak,f.wind.length())
 	_ground(dt)
@@ -278,6 +301,8 @@ func tick(dt: float) -> void:
 		worm.tick(self,dt)
 	if not f.dead:
 		course.tick(self,dt)
+		if school:
+			school.tick(self,dt)
 	checkup-=dt
 	if checkup<=0:
 		checkup=.124

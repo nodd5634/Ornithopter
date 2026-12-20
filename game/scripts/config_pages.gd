@@ -5,7 +5,7 @@ const GROUPS := ["그래픽","비행 보조","입력 · 화면","음향"]
 const TITLES := ["GRAPHICS","FLIGHT","CONTROLS","AUDIO"]
 const ROWS := [
 	["preset","resolution","fullscreen","scale","limit","vsync","brightness","fov","blur","shake"],
-	["manual","level","hover","stability","altitude","assist_aim","day_speed","storm"],
+	["manual","level","bank_limit","acro","hover","stability","altitude","assist_aim","day_speed","storm"],
 	["sensitivity","pad_sensitivity","invert","pad_invert","deadzone","hud_scale","hud_tint","motion_hud","subtitles","display_fps"],
 	["volume","engine","effects","ambience","alerts","music"]]
 const OPTIONS := {
@@ -20,8 +20,10 @@ const OPTIONS := {
 	"blur":["날개 모션 블러",5,"날개가 빠르게 움직일 때의 잔상입니다. 0으로 설정하면 잔상이 사라집니다."],
 	"shake":["카메라 흔들림",5,"기류, 발사, 착륙과 피격 시의 카메라 진동을 조절합니다."],
 	"manual":["수동 비행",1,"네 가지 비행 보조를 모두 일시 해제합니다. 훈련에서는 기본 보조로 시작합니다."],
+	"bank_limit":["보조 기울기 한계",1,"좌우 기울이기를 길게 누르면 이 각도로 선회합니다. 곡예 조합과 수동 비행에서는 제한이 풀립니다."],
+	"acro":["곡예 조합",1,"가속 키와 기울이기를 함께 누르면 연속 롤, 가속 키와 상승 또는 하강을 누르면 기수를 계속 돌립니다. 끄면 가속 상승과 하강을 사용합니다."],
 	"level":["자동 수평 유지",1,"선회와 피치 조작을 놓으면 서서히 수평으로 돌아옵니다."],
-	"hover":["호버 보조",1,"방향 입력을 놓으면 수평 이동을 감속합니다. 끄면 관성 비행이 가능합니다."],
+	"hover":["호버 보조",1,"저속에서 조작을 놓으면 제자리 비행으로 돌아갑니다. 시속 112 km 이상에서는 관성으로 활공합니다. 즉시 감속하려면 에어 브레이크를 쓰세요."],
 	"stability":["자세 안정화",1,"조작을 멈춘 뒤 남는 회전 관성을 줄여 줍니다."],
 	"altitude":["고도 유지",1,"상승과 하강 입력이 없을 때 해발 고도를 유지합니다. 지형 변화에는 직접 대응해야 합니다."],
 	"assist_aim":["조준 보조",1,"가까운 조준 범위의 적에게 탄도를 맞춥니다. 끄면 유도탄 외에는 기수 방향으로 발사합니다."],
@@ -60,7 +62,7 @@ static func format_value(key: String, value: Variant) -> String:
 	if key=="resolution":
 		var r: Vector2i=Profile.RESOLUTIONS[value]
 		return "%d × %d"%[r.x,r.y]
-	if key=="fov":
+	if key in ["fov","bank_limit"]:
 		return str(value)+"°"
 	return str(value)+"%"
 

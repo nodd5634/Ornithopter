@@ -8,6 +8,7 @@ var yaw := 0.0
 var pitch := 0.0
 var bank := 0.0
 var boost := false
+var acro := false
 var brake := false
 var steady := false
 var primary := false
@@ -23,6 +24,7 @@ func clear() -> void:
 	pitch = 0.0
 	bank = 0.0
 	boost = false
+	acro = false
 	brake = false
 	steady = false
 	primary = false

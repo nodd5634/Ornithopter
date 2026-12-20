@@ -61,8 +61,10 @@ func _build_interceptor() -> void:
 		k.beam(Vector3(s*.81,.64,-3.29),Vector3(s*1.34,.75,2.82),.64,.84,RED)
 		k.tube(Vector3(s*1.45,0,-1.08),Vector3(s*1.39,.32,3.24),.94,STEEL,8,.72)
 		k.extrude([Vector3(s*.67,.21,3.7),Vector3(s*.88,.18,5.93),Vector3(s*3.3,2.55,7.47),Vector3(s*3.23,2.41,6.1)],Vector3(s*.14,-.14,0),RED)
-		for j in 4:
-			k.tube(Vector3(s*1.91,.146,-1.81+j*1.3),Vector3(s*2.28,.63,-1.56+j*1.3),.43,STEEL,8)
+		for j in 2:
+			var root := Vector3(s*2.04,.36,-1.34+j*2.52)
+			k.tube(root-Vector3.UP*.71,root+Vector3.UP*.73,.373,STEEL,8)
+			k.tube(root-Vector3.RIGHT*s*.51,root+Vector3.RIGHT*s*.24,.514,CARBON,12)
 		k.lamp(6.6)
 		k.tube(Vector3(s*1.39,.32,3.24),Vector3(s*1.39,.32,3.4),.585,LIGHT)
 		k.beam(Vector3(s*.29,0,-7.14),Vector3(s*1.35,.22,-3.89),.182,.177,LIGHT)
@@ -123,7 +125,7 @@ func _spawn(e: Battle.Contact) -> Node3D:
 		_piece(node,hull)
 		for j in 8:
 			var m := _piece(node,vanes)
-			m.position=Vector3(-2. if j<4 else 2.,.57,(j%4)*1.3-1.62)
+			m.position=Vector3(-2.11 if j<4 else 2.11,.36+(.64 if j%2==0 else -.64),((j>>1)&1)*2.52-1.34)
 	else:
 		_piece(node,tower)
 		_piece(node,barrel)
@@ -144,9 +146,11 @@ func _animate(node: Node3D, e: Battle.Contact, time: float) -> void:
 		for j in 8:
 			var s := -1. if j<4 else 1.
 			var wing: MeshInstance3D=node.get_child(j+1)
-			var sweep := (float(j%4)-1.5)*.255+.134
-			var flap := sin(time*27.3+(j%4)*1.68+e.phase)*.24
-			wing.basis=Basis(Vector3.UP,-s*sweep)*Basis(Vector3.BACK,(.12+flap)*s)*Basis.from_scale(Vector3(s,1.,1.))
+			var layer := 1. if (j&1)==0 else -1.
+			var aft := (j>>1)&1
+			var sweep := -.082+aft*.32
+			var flap := (.151+.129*sin(time*25.8+aft*2.51+e.phase))*layer
+			wing.basis=Basis(Vector3.UP,-s*sweep)*Basis(Vector3.BACK,flap*s)*Basis.from_scale(Vector3(s,1.,1.))
 
 func _line(a: Vector3,b: Vector3,width: float,ink: Color) -> void:
 	if a.distance_squared_to(b)<.0004:

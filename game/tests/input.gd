@@ -62,7 +62,7 @@ func _initialize() -> void:
 	verify("stick dead zone",c.strafe==0 and c.drive==0 and c.yaw==0 and c.climb==0)
 	u.virtual_axes=PackedFloat32Array([.41,-.73,-.55,-.41,.08,.79])
 	u.sample(c,dt)
-	verify("stick signed analog",c.pitch>0 and c.yaw<0 and c.drive>.25 and c.drive<1 and c.strafe>0)
+	verify("stick signed analog",c.pitch>0 and c.yaw<0 and c.drive>.25 and c.drive<1 and c.bank>0 and c.strafe==0)
 	verify("differential trigger",absf(c.climb-.71)<.001)
 	var button := InputEventJoypadButton.new()
 	for k in Controls.PAD_BUTTONS:
@@ -71,6 +71,52 @@ func _initialize() -> void:
 		verify("button %s"%k,u.receive(button)==Controls.PAD_BUTTONS[k])
 		button.pressed=false
 		u.receive(button)
+	u.reset()
+	u.virtual_axes.fill(0.)
+	u.virtual_axes[JOY_AXIS_LEFT_X]=.84
+	u.virtual_axes[JOY_AXIS_TRIGGER_RIGHT]=.8
+	button.button_index=JOY_BUTTON_LEFT_STICK
+	button.pressed=true
+	u.receive(button)
+	u.sample(c,dt)
+	verify("pad sustained roll and pull",c.acro and c.bank>.4 and c.pitch>.7 and c.climb==0.)
+	u.reset()
+	u.virtual_axes.fill(0.)
+	for k in [KEY_W,KEY_SHIFT,KEY_D,KEY_SPACE]:
+		e.physical_keycode=k
+		e.pressed=true
+		u.receive(e)
+	u.sample(c,dt)
+	verify("one-handed loop and roll",c.drive==1 and c.pitch==1 and c.bank==1 and c.acro and c.climb==0. and c.strafe==0.)
+	p.options.acro=false
+	u.sample(c,dt)
+	verify("opt out boost modifier",c.drive==1 and c.pitch==0 and c.bank==1 and not c.acro and c.climb==1.)
+	u.reset()
+	var legacy:="user://test_s08_previous.cfg"
+	var old:=ConfigFile.new()
+	old.set_value("input","bank_l",KEY_LEFT)
+	old.set_value("input","bank_r",KEY_RIGHT)
+	old.set_value("input","left",KEY_A)
+	old.set_value("input","right",KEY_D)
+	old.set_value("input","gear",KEY_F)
+	old.set_value("input","wings",KEY_G)
+	old.set_value("record","distance",8235)
+	old.save(legacy)
+	var migrated:=Profile.new()
+	migrated.read(legacy)
+	verify("old defaults safely migrated",migrated.bindings.bank_r==KEY_D and migrated.bindings.left==KEY_LEFT and migrated.bindings.gear==KEY_F and migrated.data.distance==8235)
+	migrated.bind("left",KEY_A)
+	migrated.bind("right",KEY_D)
+	migrated.write()
+	migrated=Profile.new()
+	migrated.read(legacy)
+	verify("explicit old layout stays",migrated.bindings.bank_l==KEY_LEFT and migrated.bindings.right==KEY_D)
+	old.set_value("input","bank_l",KEY_U)
+	old.save(legacy)
+	migrated=Profile.new()
+	migrated.read(legacy)
+	verify("custom bindings preserved",migrated.bindings.bank_l==KEY_U and migrated.bindings.right==KEY_D)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(legacy))
 	print("CONTROLS %d/%d"%[count-failed,count])
 	cam.free()
 	quit(1 if failed else 0)

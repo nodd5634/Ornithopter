@@ -13,6 +13,7 @@ const Controls = preload("res://scripts/controls.gd")
 const Session = preload("res://scripts/sortie.gd")
 const HUD = preload("res://scripts/hud.gd")
 const ConflictView = preload("res://scripts/conflict_view.gd")
+const Wake = preload("res://scripts/wake.gd")
 const Plumes = preload("res://scripts/plumes.gd")
 const Events = preload("res://scripts/world_events.gd")
 const Soundscape = preload("res://scripts/soundscape.gd")
@@ -33,6 +34,7 @@ var layer := CanvasLayer.new()
 var hud := HUD.new()
 var combat_view := ConflictView.new()
 var fx := Plumes.new()
+var wake := Wake.new()
 var scenery := Events.new()
 var sound := Soundscape.new()
 var showcase := Showcase.new()
@@ -47,6 +49,8 @@ var saved_distance := 0
 var closing := false
 var result_delay := 0.
 var opening_page := ""
+const Trial = preload("res://tests/flight_run.gd")
+var trial: Trial
 
 func arg(flag: String, fallback: String) -> String:
 	if flags.has(flag) and flags.find(flag)+1 < flags.size():
@@ -82,6 +86,8 @@ func _ready() -> void:
 	combat_view.create(model.metal)
 	add_child(fx)
 	fx.create(world,landscape.grain)
+	add_child(wake)
+	wake.create(landscape.grain)
 	add_child(scenery)
 	scenery.create(landscape.grain,landscape.material,model.metal)
 	add_child(sound)
@@ -98,10 +104,17 @@ func _ready() -> void:
 	controls.init(profile,cam)
 	Input.joy_connection_changed.connect(_device)
 	apply_options(true)
-	var starting_mode:=clampi(int(arg("--mode","0" if automated else "5")),0,5)
+	var starting_mode:=clampi(int(arg("--mode","0" if automated else "5")),0,Session.SCHOOL)
 	start_session(starting_mode,clampi(int(arg("--site","0")),0,7),0. if flags.has("--pad") else float(arg("--alt","-1")))
 	if automated:
 		opening_page=arg("--page","")
+		if flags.has("--route") or flags.has("--measure"):
+			trial=Trial.new()
+			trial.setup(run,arg("--route",""),float(arg("--measure","0")))
+			if trial.route=="school":
+				controls.simulated=true
+		if flags.has("--cap"):
+			Engine.max_fps=int(arg("--cap","0"))
 	print("GPU ",RenderingServer.get_video_adapter_name()," | ",get_viewport().size," | joypads ",Input.get_connected_joypads())
 
 func render_size(size: Vector2i) -> void:
@@ -127,8 +140,10 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 	controls.reset()
 	combat_view.clear_all()
 	fx.reset()
+	wake.reset()
 	sound.silence()
 	run.begin(mode,site,height)
+	controls.practice=mode==Session.SCHOOL
 	saved_distance=0
 	cam.switch_to(Rig.FILM if mode==Session.CINEMA else Rig.CHASE)
 	if automated:
@@ -146,7 +161,7 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 			run.f.pos=Vector3(float(position_arg[0]),float(position_arg[1]),float(position_arg[2]))
 			run.f.hold_y=run.f.pos.y
 		if flags.has("--heading"):
-			run.f.yaw=deg_to_rad(float(arg("--heading","0.")))
+			run.f.orient(Basis(Vector3.UP,-deg_to_rad(float(arg("--heading","0.")))))
 		if flags.has("--worm") and run.worm:
 			run.worm.wake(run,Vector3.INF,true)
 			run.worm.clock=float(arg("--worm","0"))
@@ -204,6 +219,7 @@ func apply_options(display:=false) -> void:
 		landscape.sun.directional_shadow_max_distance=[185.,352.,562.,836.][quality]
 		landscape.sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if quality==0 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 		RenderingServer.directional_shadow_atlas_set_size([1024,2048,4096,4096][quality],true)
+		wake.enabled=quality>0
 		rocks.set_quality(quality)
 		fx.amount=[.45,.72,1.,1.28][quality]
 		if quality<2 or landscape.quality<2:
@@ -249,6 +265,12 @@ func dispatch(action: String) -> void:
 			_pause(Menu.MAP)
 		"help":
 			_pause(Menu.GUIDE)
+		"retry":
+			if run.school:
+				controls.reset()
+				run.act(action)
+				cam.reset=true
+				fx.reset()
 		"camera":
 			cam.switch_to(cam.mode+1)
 			run.notify("시점  ·  "+Rig.NAMES[cam.mode],1.44)
@@ -335,6 +357,8 @@ func _physics_process(dt: float) -> void:
 		run.c.shield=flags.has("--shield")
 		if flags.has("--flares") and run.time>.3 and run.time<.30833:
 			run.act("flare")
+	if trial:
+		trial.pilot(run,controls,dt)
 	run.tick(dt)
 
 func _result_sequence(dt: float) -> void:
@@ -365,7 +389,11 @@ func _process(dt: float) -> void:
 		sites.animate(dt,run.hour)
 		landscape.track(f.pos)
 		landscape.set_day(run.hour,run.storm)
+		model.metal.set_shader_parameter("solar_dir",landscape.sun_vector)
+		model.metal.set_shader_parameter("solar_power",.18+.82*smoothstep(-.07,.21,landscape.sun_vector.y)*(1.-.76*run.storm))
 		rocks.track(f.pos)
+		if trial:
+			trial.camera(cam)
 		if run.mode!=Session.ATTRACT:
 			cam.follow(f,dt,world,run.storm,controls.pressed("look"))
 		if run.battle:
@@ -382,6 +410,7 @@ func _process(dt: float) -> void:
 			fx.consume(e,run,cam)
 			sound.handle(e,run)
 		fx.animate(run,cam,dt)
+		wake.update(f,cam.position,dt,run.storm)
 		run.event_queue.clear()
 		if automated and (flags.has("--close") or flags.has("--front")):
 			var angle := 2.45 if flags.has("--front") else 0.
@@ -392,6 +421,12 @@ func _process(dt: float) -> void:
 	hud.update(dt)
 	sound.render(run,cam,dt,suspended,run.mode==Session.ATTRACT)
 	frames+=1
+	if trial and frames==26 and trial.measuring:
+		var verified:=get_viewport().get_texture().get_size()
+		print("RENDER TARGET ",verified,"  scale=",get_viewport().scaling_3d_scale,"  msaa=",get_viewport().msaa_3d,"  preset=",profile.options.preset,"  cap=",Engine.max_fps)
+	if trial and trial.record(run):
+		close_game(1 if run.f.dead else 0)
+		return
 	if automated and frames==4 and opening_page!="":
 		if opening_page=="setup":
 			menu.set_screen(Menu.SETUP)

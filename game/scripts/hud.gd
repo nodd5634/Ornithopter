@@ -99,6 +99,9 @@ func _ident() -> void:
 	var site := run.world.closest_site(f.pos)
 	var msg := "%s   /   %s"%( [Planet.NAMES[site],run.time_string()] )
 	label(KR,msg,48,89,17,paper)
+	if run.school:
+		label(HEAD,run.school.readout,47,134,20,cyan)
+		label(KR,run.key("retry")+"  단계 재진입",47,165,16,paper)
 	if run.mode in [Session.COMBAT,Session.SURVIVAL]:
 		label(NUM,"%06d"%run.score,47,132,36,cyan)
 		label(MONO,clock_string(run.time),166,129,18,paper)
@@ -108,21 +111,42 @@ func _ident() -> void:
 func _airframe() -> void:
 	var p := Vector2(w-89,59)
 	var color := cyan if f.span>.88 else PEACH
-	for sign_x in [-1,1]:
-		for j in 4:
-			var theta := lerpf(1.36,(j-1.5)*.223,smoothstep(0.,1.,f.span))
-			var root := p+Vector2(sign_x*4,(j-1.5)*5)
+	for i in 4:
+		var sign_x := -1. if i<2 else 1.
+		var offset := 1. if (i&1)==0 else -1.
+		var root := p+Vector2(sign_x*6,offset*3.)
+		var actual := f.drive.opening(i,f.span) if run.profile.options.motion_hud else .14
+		var angle := .072+actual*.88
+		for tier in [-1.,1.]:
+			var theta := lerpf(1.39,tier*angle+offset*.12,smoothstep(0.,1.,f.span))
 			var dir := Vector2(sign_x*cos(theta),sin(theta))
-			var flap := 1.0
-			if run.profile.options.motion_hud:
-				flap += sin(f.phase+j*1.69)*f.amplitude*.17
-			segment(root,root+dir*(43.-j*2.36)*flap,color,2.25)
+			var pivot := root+Vector2(0.,tier*5.5)
+			segment(pivot,pivot+dir*(40.-2.34*offset),color if offset>0. else Color(color,.67),2.32)
+			draw_circle(pivot,1.8,paper)
 	segment(p+Vector2.UP*15,p+Vector2.DOWN*18,paper,3.5)
-	label(HEAD,"날개  "+run.wing_label(),p.x-66,52,20,paper,RIGHT,210.)
-	label(MONO,"%d%%  /  %.1f Hz"%[roundi(f.span*100),f.freq],p.x-66,79,15,paper,RIGHT,213.)
-	var mode := "수동" if f.manual else ("호버" if f.aid_hover else "순항")
+	var stage:=run.wing_label()
+	if stage=="전개" and not f.on_ground:
+		stage="호버" if f.drive.cruise<.22 else ("순항" if f.drive.cruise>.86 else "전환")
+	label(HEAD,"날개  "+stage,p.x-66,52,20,paper,RIGHT,210.)
+	label(MONO,"%d°  /  %.1f Hz"%[roundi(rad_to_deg(f.drive.tilt)),f.freq] if f.span>.94 else "%d%%  /  %.1f Hz"%[roundi(f.span*100),f.freq],p.x-66,79,15,paper,RIGHT,213.)
+	var mode := "수동" if f.manual else ("호버 보조" if f.aid_hover else "관성 비행")
+	if run.c.acro:
+		mode="곡예 조작"
 	var gear_text := "기어 내림" if f.gear>.89 else ("기어 이동" if f.gear>.1 else "기어 올림")
-	label(HEAD,"%s   ·   %s"%[mode,gear_text],w-44,109,16,PEACH if f.manual else paper,RIGHT,207.)
+	label(HEAD,"%s   ·   %s"%[mode,gear_text],w-44,109,16,PEACH if f.manual or run.c.acro else paper,RIGHT,269.)
+	if not inside and run.profile.options.motion_hud and (absf(f.bank)>.13 or run.school or run.c.acro):
+		var center:=Vector2(mid.x,180.)
+		var needle:=clampf(f.bank,-PI*.5,PI*.5)
+		for tick in range(-3,4):
+			var a:=tick*PI/9.
+			var ray:=Vector2.UP.rotated(a)
+			segment(center+ray*56.,center+ray*(63. if tick==0 else 60.),Color(paper,.77),1.6)
+		var pin:=Vector2.UP.rotated(needle)
+		mark([center+pin*54.,center+pin*45.+pin.orthogonal()*4.,center+pin*45.-pin.orthogonal()*4.],PEACH)
+		var readout:="%.0f°"%absf(rad_to_deg(f.bank))
+		if absf(f.forward.y)>.992:
+			readout="수직"
+		label(MONO,readout,mid.x,171,16,paper,MID,90.)
 
 func _sight() -> void:
 	if cam.mode not in [Rig.CHASE,Rig.PILOT]:
@@ -138,7 +162,7 @@ func _sight() -> void:
 	var color := cyan if run.battle!=null and run.battle.locked else paper
 	if not inside and run.profile.options.motion_hud:
 		for s in [-1,1]:
-			var axis := Vector2.RIGHT.rotated(f.bank*.78)
+			var axis := Vector2(cam.basis.x.dot(f.axes.x),-cam.basis.y.dot(f.axes.x)).normalized()
 			var n := Vector2(-axis.y,axis.x)
 			var pos := mid+Vector2.UP*23+n*clampf(rad_to_deg(f.pitch)*2.5,-125,125)
 			segment(pos+axis*s*107.,pos+axis*s*163.,Color(paper,.58),1.2)
@@ -329,8 +353,8 @@ func _messages() -> void:
 		cut(mid.x-len*.5,97,len,42,Color(.24,.067,.032,.82),8)
 		label(HEAD,run.warning,mid.x,126,21,Color(Color("ffcc90"),a),MID,len-16.)
 	if not run.objective.is_empty():
-		var bottom := h-56 if not inside else 203.
-		var len := minf(526.,w*.37)
+		var bottom := h-56 if not inside else (246. if not run.warning.is_empty() else 203.)
+		var len := minf(559.,w*.40)
 		cut(mid.x-len*.5,bottom-84,len,91,Color(INK,.71))
 		label(HEAD,run.objective,mid.x,bottom-48,21,paper,MID,len-32)
 		label(KR,run.hint,mid.x,bottom-15,17,paper,MID,len-32)

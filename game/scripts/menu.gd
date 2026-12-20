@@ -203,11 +203,11 @@ func _select() -> void:
 			home_index=focus
 			help_return=false
 			settings_return=false
-			if focus<5:
-				request.emit("start",focus)
-			elif focus==5:
-				set_screen(SETUP)
+			if focus<6:
+				request.emit("start",[Session.FREE,Session.TRAINING,Session.SCHOOL,Session.COMBAT,Session.SURVIVAL,Session.CINEMA][focus])
 			elif focus==6:
+				set_screen(SETUP)
+			elif focus==7:
 				set_screen(GUIDE)
 			else:
 				exit_return=HOME

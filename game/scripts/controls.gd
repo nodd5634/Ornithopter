@@ -11,8 +11,8 @@ const PAD_BUTTONS := {
 	JOY_BUTTON_BACK:"map",JOY_BUTTON_START:"pause"
 }
 const PAD_GUIDE := [
-	["왼쪽 스틱","전진 · 후진 · 좌우 이동"],["오른쪽 스틱","피치 · 선회 · 자유 관찰"],
-	["RT  /  LT","상승 · 하강"],["LS  /  RS 누르기","고속 비행 · 에어 브레이크"],
+	["왼쪽 스틱","전진 · 후진 · 기울이기"],["오른쪽 스틱","피치 · 선회 · 자유 관찰"],
+	["RT  /  LT","상승 · 하강"],["LS  /  RS 누르기","가속 및 곡예 · 제동"],
 	["A  /  B","날개 접기 및 전개 · 플레어"],["X  /  Y","무장 전환 · 표적 선택"],
 	["RB  /  LB","주 무장 · 보조 무장"],["십자키 위 · 아래","착륙 장치 · 호버 보조"],
 	["십자키 좌 · 우","시점 전환 · 실드 유지"],["보기  /  메뉴","항법 지도 · 일시 정지"]
@@ -24,6 +24,7 @@ var last_device := -1
 var held: Dictionary = {}
 var pad := -1
 var simulated := false
+var practice := false
 var virtual_axes := PackedFloat32Array([0,0,0,0,0,0])
 var pointer_time := 0.0
 
@@ -140,14 +141,20 @@ func sample(c: Command, dt: float) -> void:
 		remaining=Vector2.ZERO
 	var gain: float = profile.options.pad_sensitivity*.01
 	c.drive=clampf(digital("forward","reverse")-left.y,-1,1)
-	c.strafe=clampf(digital("right","left")+left.x,-1,1)
+	c.strafe=digital("right","left")
 	c.climb=clampf(digital("up","down")+triggers,-1,1)
 	c.yaw=clampf(digital("yaw_r","yaw_l")+right.x*gain+turn.x/(dt*1.27),-1,1)
 	c.pitch=clampf(digital("pitch_u","pitch_d")+right.y*gain*(1. if profile.options.pad_invert else -1.)-turn.y/(dt*1.07),-1,1)
 	pointer_time = maxf(0.,pointer_time-dt)
 	c.steady = pointer_time>0 or pressed("zoom")
-	c.bank=digital("bank_r","bank_l")
+	c.bank=clampf(digital("bank_r","bank_l")+left.x,-1.,1.)
 	c.boost=pressed("boost")
+	c.acro=c.boost and (profile.options.acro or practice)
+	# Hold boost as a second layer for sustained body-axis manoeuvres. The lift
+	# command is consumed here so a loop never gets a simultaneous climb assist.
+	if c.acro and absf(c.climb)>.035:
+		c.pitch=clampf(c.pitch+c.climb,-1.,1.)
+		c.climb=0.
 	c.brake=pressed("brake")
 	c.primary=pressed("primary")
 	c.secondary=pressed("secondary")
