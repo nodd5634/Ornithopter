@@ -12,6 +12,10 @@ const Profile = preload("res://scripts/profile.gd")
 const Controls = preload("res://scripts/controls.gd")
 const Session = preload("res://scripts/sortie.gd")
 const HUD = preload("res://scripts/hud.gd")
+const ConflictView = preload("res://scripts/conflict_view.gd")
+const Plumes = preload("res://scripts/plumes.gd")
+const Events = preload("res://scripts/world_events.gd")
+const Soundscape = preload("res://scripts/soundscape.gd")
 
 var profile := Profile.new()
 var world := Planet.new()
@@ -25,6 +29,10 @@ var sites := Sites.new()
 var rocks := Rocks.new()
 var layer := CanvasLayer.new()
 var hud := HUD.new()
+var combat_view := ConflictView.new()
+var fx := Plumes.new()
+var scenery := Events.new()
+var sound := Soundscape.new()
 var flags := OS.get_cmdline_user_args()
 var shots := ""
 var frames := 0
@@ -32,6 +40,7 @@ var automated := false
 var suspended := false
 var last_quality := -1
 var saved_distance := 0
+var closing := false
 
 func arg(flag: String, fallback: String) -> String:
 	if flags.has(flag) and flags.find(flag)+1 < flags.size():
@@ -39,6 +48,7 @@ func arg(flag: String, fallback: String) -> String:
 	return fallback
 
 func _ready() -> void:
+	get_tree().auto_accept_quit=false
 	shots=arg("--shot","")
 	automated=shots!="" or flags.has("--test")
 	if automated:
@@ -62,6 +72,14 @@ func _ready() -> void:
 	sites.create(world,landscape.grain)
 	add_child(rocks)
 	rocks.init(world,landscape.grain)
+	add_child(combat_view)
+	combat_view.create(model.metal)
+	add_child(fx)
+	fx.create(world,landscape.grain)
+	add_child(scenery)
+	scenery.create(landscape.grain,landscape.material,model.metal)
+	add_child(sound)
+	sound.create(profile)
 	add_child(cam)
 	add_child(layer)
 	layer.add_child(hud)
@@ -88,6 +106,9 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 		flush_record()
 	suspended=false
 	controls.reset()
+	combat_view.clear_all()
+	fx.reset()
+	sound.silence()
 	run.begin(mode,site,height)
 	saved_distance=0
 	cam.switch_to(Rig.FILM if mode==Session.CINEMA else Rig.CHASE)
@@ -107,6 +128,9 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 			run.f.hold_y=run.f.pos.y
 		if flags.has("--heading"):
 			run.f.yaw=deg_to_rad(float(arg("--heading","0.")))
+		if flags.has("--worm") and run.worm:
+			run.worm.wake(run,Vector3.INF,true)
+			run.worm.clock=float(arg("--worm","0"))
 	else:
 		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 	rocks.track(run.f.pos,true)
@@ -151,6 +175,7 @@ func apply_options(display:=false) -> void:
 		landscape.sun.directional_shadow_mode=DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if quality==0 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 		RenderingServer.directional_shadow_atlas_set_size([1024,2048,4096,4096][quality],true)
 		rocks.set_quality(quality)
+		fx.amount=[.45,.72,1.,1.28][quality]
 		if quality<2 or landscape.quality<2:
 			landscape._make_lods([64,96,128,128][quality])
 		landscape.quality=quality
@@ -160,6 +185,7 @@ func apply_options(display:=false) -> void:
 	cam.inversion=-1. if o.invert else 1.
 	cam.selected_fov=float(o.fov)
 	hud.show_rate=o.display_fps
+	sound.apply()
 
 func flush_record() -> void:
 	var now := floori(run.total_distance)
@@ -178,8 +204,7 @@ func _input(e: InputEvent) -> void:
 func dispatch(action: String) -> void:
 	match action:
 		"pause":
-			flush_record()
-			get_tree().quit()
+			close_game()
 		"camera":
 			cam.switch_to(cam.mode+1)
 			run.notify("시점  ·  "+Rig.NAMES[cam.mode],1.44)
@@ -194,6 +219,13 @@ func _physics_process(dt: float) -> void:
 		controls.sample(run.c,dt)
 	elif flags.has("--forward"):
 		run.c.drive=1.
+	if automated:
+		if run.battle:
+			run.battle.weapon=int(arg("--weapon","0"))
+		run.c.primary=flags.has("--fire")
+		run.c.shield=flags.has("--shield")
+		if flags.has("--flares") and run.time>.3 and run.time<.30833:
+			run.act("flare")
 	run.tick(dt)
 	if run.f.dead and not automated:
 		start_session(run.mode,run.spawn)
@@ -209,7 +241,20 @@ func _process(dt: float) -> void:
 		landscape.set_day(run.hour,run.storm)
 		rocks.track(f.pos)
 		cam.follow(f,dt,world,run.storm,controls.pressed("look"))
+		if run.battle:
+			cockpit.panel.energy=run.battle.energy
+			cockpit.panel.weapon=run.battle.SHORT[run.battle.weapon]
+			cockpit.panel.remaining=run.battle.ammo_string()
+		else:
+			cockpit.panel.weapon="NAV"
+			cockpit.panel.remaining="SAFE"
 		cockpit.update(f,dt,cam.mode==Rig.PILOT)
+		combat_view.render(run.battle,cam,cam.mode==Rig.PILOT)
+		scenery.render(run)
+		for e in run.event_queue:
+			fx.consume(e,run,cam)
+			sound.handle(e,run)
+		fx.animate(run,cam,dt)
 		run.event_queue.clear()
 		if automated and (flags.has("--close") or flags.has("--front")):
 			var angle := 2.45 if flags.has("--front") else 0.
@@ -218,10 +263,29 @@ func _process(dt: float) -> void:
 				offset = Basis(Vector3.UP,angle+.43-f.yaw)*Vector3(0,4,11)
 			cam.look_at_from_position(f.pos+offset,f.pos+Vector3(0,1.8,0),Vector3.UP)
 	hud.update(dt)
+	sound.render(run,cam,dt,suspended,run.mode==Session.ATTRACT)
 	frames+=1
 	if shots!="" and frames==int(arg("--frame","30")):
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
 		var err := img.save_png(shots)
 		print("SCREEN ",err," ",img.get_size()," ",shots)
-		get_tree().quit(err)
+		close_game(err)
+
+func _notification(what: int) -> void:
+	if what==NOTIFICATION_WM_CLOSE_REQUEST:
+		close_game()
+
+func close_game(code:=0) -> void:
+	if closing:
+		return
+	closing=true
+	if run.active and not automated:
+		flush_record()
+	run.active=false
+	sound.finish()
+	# Let the audio thread release the last playback handles before unloading Ogg.
+	var until := Time.get_ticks_msec()+320
+	while Time.get_ticks_msec()<until:
+		await get_tree().process_frame
+	get_tree().quit(code)

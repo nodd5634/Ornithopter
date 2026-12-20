@@ -102,6 +102,8 @@ func _ident() -> void:
 	if run.mode in [Session.COMBAT,Session.SURVIVAL]:
 		label(NUM,"%06d"%run.score,47,132,36,cyan)
 		label(MONO,clock_string(run.time),166,129,18,paper)
+		if run.mode==Session.COMBAT:
+			label(HEAD,"교전  %d / 3    ·    남은 표적  %d"%[run.battle.wave,run.battle.targets.size()],47,165,18,paper)
 
 func _airframe() -> void:
 	var p := Vector2(w-89,59)
@@ -173,7 +175,6 @@ func _tape(alt: bool) -> void:
 		if n%5==0:
 			label(MONO,str(n*10),x-dir*42,cy+5,14,Color(paper,fade),MID,54.)
 	var start := Vector2(x,y)
-	var left := x-99. if not alt else x+4.
 	mark([start+Vector2(dir*4,0),start+Vector2(-dir*10,-24),start+Vector2(-dir*103,-24),start+Vector2(-dir*103,24),start+Vector2(-dir*10,24)],Color(INK,.66))
 	segment(Vector2(x,y-111),Vector2(x,y-31),faint,1.)
 	segment(Vector2(x,y+31),Vector2(x,y+111),faint,1.)
@@ -239,9 +240,49 @@ func _markers() -> void:
 		var text: String = Planet.NAMES[run.nav]+"   "+distance_string(f.pos.distance_to(dest))
 		world_pin(dest,text,cyan,12.)
 	if run.battle!=null:
-		run.battle.draw_targets(self)
+		_targets()
 	if run.worm!=null and run.worm.threat>0.:
 		world_pin(run.worm.head_pos,"잠행종",PEACH,13.)
+	if run.mode==Session.SURVIVAL and not run.finished:
+		world_pin(run.course.guide_point,distance_string(f.pos.distance_to(run.course.guide_point)),cyan,16.)
+
+func _targets() -> void:
+	var b := run.battle
+	if b.hit_cross>0 and cam.mode in [Rig.CHASE,Rig.PILOT]:
+		for j in 4:
+			var dir := Vector2.from_angle(PI*.25+j*PI*.5)
+			segment(aim+dir*17.,aim+dir*23.,PEACH,2.54)
+	if b.shield:
+		var alpha := .19+b.shield_ping*.91
+		gradient(Rect2(0,0,w*.2,h),Color(cyan,alpha),Color(cyan,0))
+		gradient(Rect2(w,0,-w*.2,h),Color(cyan,alpha),Color(cyan,0))
+	for e in b.targets:
+		var d := e.pos.distance_to(f.pos)
+		var at := cam.unproject_position(e.pos)/ratio
+		var selected := b.focus==e
+		var tint := RED if e.visible_to_player else Color(paper,.55)
+		if e.hit>.01:
+			tint=paper
+		if selected and b.locked:
+			tint=PEACH
+		if cam.is_position_behind(e.pos) or not Rect2(166,134,w-332,h-319).has_point(at):
+			if selected:
+				world_pin(e.pos,distance_string(d),tint,10.)
+			continue
+		var r := clampf(19.+2600./maxf(d,21.),21.,78.)
+		if selected:
+			corners(at,Vector2.ONE*r*2.,10.,tint,2.4)
+			if b.lock_progress>0.:
+				arc(at,r+5.,tint,1.8,-PI*.5,-PI*.5+b.lock_progress*TAU)
+			var name_tag := b.contact_label(e)+"   "+distance_string(d)
+			label(HEAD,name_tag,at.x,at.y-r-22,16,paper,MID,211.)
+			meter(at.x-36,at.y-r-13.,72.,4.,e.hp/e.full,tint)
+			var line := "추적 중" if b.locked else ("탐색" if e.visible_to_player else "엄폐")
+			label(HEAD,line,at.x,at.y+r+26.,15,tint,MID,120.)
+		else:
+			diamond(at,11.,Color(INK,.72),3.1)
+			diamond(at,11.,tint,2.1)
+			label(MONO,distance_string(d),at.x,at.y-20.,14,paper,MID,132.)
 
 func world_pin(at: Vector3, msg: String, ink: Color, r: float) -> void:
 	var p := cam.unproject_position(at)/ratio

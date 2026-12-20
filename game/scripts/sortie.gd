@@ -4,6 +4,9 @@ const Planet = preload("res://scripts/planet.gd")
 const Flight = preload("res://scripts/flight.gd")
 const Command = preload("res://scripts/command.gd")
 const Profile = preload("res://scripts/profile.gd")
+const Battle = preload("res://scripts/battle.gd")
+const Burrow = preload("res://scripts/burrow.gd")
+const Course = preload("res://scripts/course.gd")
 const FREE := 0
 const TRAINING := 1
 const COMBAT := 2
@@ -44,8 +47,9 @@ var progress := 0.
 var phase := 0
 var score := 0
 var stage_text := ""
-var battle
-var worm
+var battle: Battle
+var worm: Burrow
+var course: Course
 var damage_alarm := 0.
 var wind_peak := 0.
 
@@ -94,6 +98,16 @@ func begin(selected: int, at := 0, override_height := -1.) -> void:
 	checkup=0
 	if mode!=ATTRACT:
 		profile.data.sorties+=1
+	battle=null
+	if mode in [FREE,COMBAT,SURVIVAL,CINEMA]:
+		battle=Battle.new()
+		battle.init(self,mode==COMBAT)
+	worm=null
+	if mode in [FREE,CINEMA,SURVIVAL]:
+		worm=Burrow.new()
+		worm.init(world)
+	course=Course.new()
+	course.init(self)
 	if mode==FREE:
 		notify("%s 전진    %s 상승    %s 날개 접기    %s 조작 안내"%[key("forward"),key("up"),key("wings"),key("help")],7.)
 
@@ -125,6 +139,9 @@ func act(action: String) -> void:
 	if finished or f.dead:
 		return
 	match action:
+		"cycle","lock","flare":
+			if battle!=null:
+				battle.act(action,self)
 		"wings","partial":
 			if action=="partial":
 				f.toggle_partial()
@@ -165,6 +182,9 @@ func act(action: String) -> void:
 			if mode in [CINEMA,FREE]:
 				weather_mode=1 if weather_mode==2 or storm>.75 else 2
 				notify("맑음" if weather_mode==1 else "모래폭풍 접근")
+		"worm":
+			if worm!=null and mode in [CINEMA,FREE]:
+				worm.wake(self,Vector3.INF,true)
 
 func time_string() -> String:
 	return "%02d:%02d"%[floori(hour),floori(fmod(hour*60.,60.))]
@@ -175,6 +195,8 @@ func destination() -> Vector3:
 func warning_text() -> String:
 	if f.dead:
 		return f.last_cause
+	if battle!=null and battle.locked_inbound:
+		return "유도탄 접근   ·   "+key("flare")+"  플레어"
 	if f.wing_target<.2 and f.on_ground and c.climb>.05:
 		return key("wings")+"   날개를 전개하세요"
 	if f.on_ground:
@@ -238,6 +260,8 @@ func tick(dt: float) -> void:
 	tip_time=maxf(0,tip_time-dt)
 	damage_alarm=maxf(0,damage_alarm-dt)
 	var wanted_storm := 0.
+	if mode==SURVIVAL:
+		wanted_storm=course.target_storm(self)
 	if mode in [FREE,CINEMA]:
 		if weather_mode==2:
 			wanted_storm=1.
@@ -248,6 +272,12 @@ func tick(dt: float) -> void:
 	total_distance+=dt*f.speed
 	wind_peak=maxf(wind_peak,f.wind.length())
 	_ground(dt)
+	if battle and not f.dead:
+		battle.tick(self,dt)
+	if worm:
+		worm.tick(self,dt)
+	if not f.dead:
+		course.tick(self,dt)
 	checkup-=dt
 	if checkup<=0:
 		checkup=.124
