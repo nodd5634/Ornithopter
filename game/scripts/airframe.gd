@@ -2,8 +2,10 @@ extends Node3D
 
 ## S-08 "Kestrel". Rigid fuselage, eight shoulder gimbals and retractable skids.
 const Kit = preload("res://scripts/fabricator.gd")
+const Details = preload("res://scripts/airframe_details.gd")
 const Flight = preload("res://scripts/flight.gd")
 const HULL_SHADER = preload("res://shaders/hull.gdshader")
+const STROKE_SHADER = preload("res://shaders/stroke.gdshader")
 const ARMOUR := Color("767568")
 const SKIN := Color("979483")
 const EDGE := Color("b1ae98")
@@ -26,8 +28,12 @@ var wings: Array[MeshInstance3D] = []
 var legs: Array[MeshInstance3D] = []
 var hull: MeshInstance3D
 var phase_clock := 0.0
+var blur := .56
+var traces: Array[MeshInstance3D] = []
+var blade_material := ShaderMaterial.new()
 
 func build(texture: Texture2D) -> void:
+	blade_material.shader = STROKE_SHADER
 	metal = ShaderMaterial.new()
 	metal.shader = HULL_SHADER
 	metal.set_shader_parameter("surface_noise",texture)
@@ -79,6 +85,15 @@ func build(texture: Texture2D) -> void:
 			var moving := blade.install(self,metal,"Wing_%d_%d"%[s,i])
 			moving.position = center
 			wings.append(moving)
+			for j in 2:
+				var ghost := MeshInstance3D.new()
+				ghost.mesh = moving.mesh
+				ghost.name = "Slipstream_%d_%d_%d"%[s,i,j]
+				ghost.material_override = blade_material
+				ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(ghost)
+				ghost.position = center
+				traces.append(ghost)
 		for j in range(2):
 			var leg := Kit.new()
 			leg.tube(Vector3.ZERO,Vector3(s*.96,-1.51,.39),.105,STEEL,8,.072)
@@ -89,7 +104,9 @@ func build(texture: Texture2D) -> void:
 			var skid := leg.install(self,metal,"Skid_%d_%d"%[s,j])
 			skid.position = Vector3(s*.74,-.61,-3.28 if j==0 else 1.65)
 			legs.append(skid)
+	Details.assemble(k)
 	hull = k.install(self,metal,"Kestrel")
+	hull.layers = 2
 
 func _blade(i: int, s: int) -> Kit:
 	var k := Kit.new()
@@ -127,7 +144,22 @@ func _blade(i: int, s: int) -> Kit:
 					outward = Vector3.DOWN
 				k.quad(prev[face],row[face],row[n],prev[n],ink,outward)
 			k.tube(prev[0],row[0],.047*(1.-.65*t),EDGE,5)
+			k.tube(prev[2],row[2],.032*(1.-.6*t),CARBON,5)
+			if j in [2,3,4,6]:
+				k.beam(row[0],row[2],.039,.053,BLACK)
+				k.beam(row[0]+Vector3(s*.048,.01,0),row[2]+Vector3(s*.048,.01,0),.046,.062,SKIN)
+			if j in [3,4]:
+				for slot in range(4):
+					var a := prev[2].lerp(row[2],.035+.24*slot)
+					var b := prev[2].lerp(row[2],.255+.24*slot)
+					k.extrude([a,b,b+Vector3(-s*.035,-.067,.232),a+Vector3(s*.042,-.068,.228)],Vector3.UP*.019,STEEL if slot%2 else ARMOUR,CARBON)
+					k.tube(a,b,.034,BRASS,6)
 		prev = row
+	k.tube(Vector3(s*.49,.153,-.062),Vector3(s*3.48,.153,-.29),.042,BRASS,6,.019)
+	k.tube(Vector3(s*.87,.149,.10),Vector3(s*3.07,.15,.226),.049,EDGE,6,.026)
+	k.tube(Vector3(s*1.57,.125,-.247),Vector3(s*1.57,.125,.24),.083,BLACK,8)
+	k.lamp(3.35)
+	k.tube(Vector3(s*length*.937,.26,.49),Vector3(s*length*.969,.265,.49),.048,Color("ff4c27") if s<0 else Color("96ffd7"),6)
 	return k
 
 func animate(f: Flight, dt: float) -> void:
@@ -146,6 +178,20 @@ func animate(f: Flight, dt: float) -> void:
 		var wing := wings[index]
 		wing.basis = Basis(Vector3.UP,-s*sweep)*Basis(Vector3.BACK,s*(dihedral+flap))*Basis(Vector3.RIGHT,feather)
 		wing.position.y = .72+(1-open)*(i-1.35)*.22
+		var flex := -.015*f.amplitude*cos(phase-.28)
+		wing.set_instance_shader_parameter("flex",flex)
+		var blade_speed := absf(cos(phase))*f.freq*f.amplitude
+		for j in 2:
+			var trace := traces[index*2+j]
+			var alpha := blur*smoothstep(.16,1.32,blade_speed)*(.197-.087*j)
+			trace.visible = alpha>.008
+			if trace.visible:
+				var past := phase - f.freq*TAU*(j+1)*.0063
+				var old_flap := sin(past)*f.amplitude*(1.-s*f.differential)
+				trace.position = wing.position
+				trace.basis = Basis(Vector3.UP,-s*sweep)*Basis(Vector3.BACK,s*(dihedral+old_flap))*Basis(Vector3.RIGHT,feather)
+				trace.set_instance_shader_parameter("flex",flex)
+				trace.set_instance_shader_parameter("opacity",alpha)
 	for i in legs.size():
 		legs[i].rotation.z = (-1. if i<2 else 1.)*(1.-smoothstep(0.,1.,f.gear))*-1.53
 		legs[i].visible = f.gear>.075

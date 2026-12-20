@@ -118,7 +118,7 @@ func _attitude(dt: float, c: Command, storm: float, integrity: float) -> void:
 	if level:
 		if absf(c.bank) < .01:
 			target.z = clampf((trim-bank)*3.7,-2.6,2.6)
-		if absf(c.pitch) < .01:
+		if absf(c.pitch) < .01 and not c.steady:
 			var glide_pitch := -smoothstep(.5,2.8,folded_time)*.71
 			target.x = clampf((glide_pitch-pitch)*1.65,-1.15,1.15)
 	if not level or absf(c.bank) > .01:
@@ -257,7 +257,14 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	accel = force/MASS
 	vel += accel*dt
 	vel = vel.limit_length(340)
+	var before := pos
 	pos += vel*dt
+	var impact: Variant = world.obstacle(before,pos)
+	if impact is Vector3:
+		hurt(vel.length()*1.25+1.5,"구조물 충돌")
+		pos = before - vel.normalized()*.24
+		vel *= -.27
+		hold_y = pos.y
 	_contact(world,dt)
 	speed = vel.length()
 	g_load = (accel+Vector3.UP*WEIGHT_G).length()/WEIGHT_G

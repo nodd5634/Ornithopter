@@ -1,0 +1,304 @@
+extends "res://scripts/drawing.gd"
+
+const Session = preload("res://scripts/sortie.gd")
+const Rig = preload("res://scripts/rig.gd")
+const Flight = preload("res://scripts/flight.gd")
+const Planet = preload("res://scripts/planet.gd")
+var run: Session
+var cam: Rig
+var f: Flight
+var cyan := ICE
+var paper := WHITE
+var faint := Color(WHITE,.53)
+var aim := Vector2.ZERO
+var inside := false
+var minimap := Vector2.ZERO
+var show_rate := false
+var fps := 0.
+var frame_ms := 0.
+var clock := 0.
+var blink := 0.
+
+func init(s: Session, rig: Rig) -> void:
+	run=s
+	cam=rig
+
+func update(dt: float) -> void:
+	clock+=dt
+	frame_ms=lerpf(frame_ms,dt*1000.,.047)
+	fps=lerpf(fps,1./maxf(.0001,dt),.065)
+	queue_redraw()
+
+func _draw() -> void:
+	if run==null or not run.hud or not run.active:
+		return
+	frame(run.profile.options.hud_scale*.01)
+	f=run.f
+	inside=cam.mode==Rig.PILOT
+	var tint: int = run.profile.options.hud_tint
+	cyan = [ICE,Color("ffcf80"),Color("e3f3ff")][tint]
+	paper = [WHITE,Color("ffeecc"),Color("ecfcff")][tint]
+	faint=Color(paper,.58)
+	minimap=Vector2(143,h-136)
+	blink=.5+.5*sin(clock*8.)
+	gradient(Rect2(0,0,w,149),Color(BLACK,.48),Color(BLACK,0),true)
+	if not inside:
+		gradient(Rect2(0,h-206,w,206),Color(BLACK,.0),Color(BLACK,.61),true)
+	if f.damage_flash>.0:
+		var tint_amount := f.damage_flash*.6
+		for s in [-1,1]:
+			gradient(Rect2(0 if s<0 else w,h*.0,-s*w*.43,h),Color(RED,tint_amount),Color(RED,0.))
+	shadow=true
+	_compass()
+	_ident()
+	_airframe()
+	_sight()
+	if not inside:
+		_tape(false)
+		_tape(true)
+		_condition()
+		_radar()
+		if run.battle!=null:
+			_ordnance()
+	elif run.battle!=null:
+		_pilot_ordnance()
+	_markers()
+	_messages()
+	if show_rate:
+		label(MONO,"%3d FPS   %4.1f ms"%[roundi(fps),frame_ms],w-44,146,16,paper,RIGHT,245.)
+	shadow=false
+
+func _compass() -> void:
+	var bearing := fposmod(rad_to_deg(f.yaw),360.)
+	var c := mid.x
+	var card := ["N","NE","E","SE","S","SW","W","NW"]
+	var span := minf(278.,w*.181)
+	for i in range(floori(bearing/5.)-11,floori(bearing/5.)+12):
+		var value := i*5
+		var x := c+(value-bearing)*span/54.
+		if absf(x-c)>span or absf(x-c)<43.:
+			continue
+		var alpha := clampf(1.22-absf(x-c)/span,.19,1.)
+		var ink := Color(paper,alpha)
+		var major := i%3==0
+		segment(Vector2(x,48.),Vector2(x,48.-(12. if major else 6.)),ink,1.45)
+		if major:
+			var t: String = card[posmod(i/9,8)] if i%9==0 else "%03d"%posmod(value,360)
+			label(MONO,t,x,70,15,ink,MID,64.)
+	cut(c-39,24,78,37,Color(INK,.71),6.)
+	label(MONO,"%03d"%posmod(roundi(bearing),360),c,51,24,paper,MID,72.)
+	mark([Vector2(c-6,65),Vector2(c+6,65),Vector2(c,72)],PEACH)
+	for side in [-1,1]:
+		segment(Vector2(c+side*44.,50),Vector2(c+side*span,50),Color(paper,.39),.85)
+
+func _ident() -> void:
+	emblem(Vector2(73,54),43,PEACH)
+	label(FACE,"S–08",117,53,23,paper)
+	segment(Vector2(193,34),Vector2(193,53),faint)
+	label(HEAD,Session.MODES[run.mode],211,53,20,paper)
+	var site := run.world.closest_site(f.pos)
+	var msg := "%s   /   %s"%( [Planet.NAMES[site],run.time_string()] )
+	label(KR,msg,48,89,17,paper)
+	if run.mode in [Session.COMBAT,Session.SURVIVAL]:
+		label(NUM,"%06d"%run.score,47,132,36,cyan)
+		label(MONO,clock_string(run.time),166,129,18,paper)
+
+func _airframe() -> void:
+	var p := Vector2(w-89,59)
+	var color := cyan if f.span>.88 else PEACH
+	for sign_x in [-1,1]:
+		for j in 4:
+			var theta := lerpf(1.36,(j-1.5)*.223,smoothstep(0.,1.,f.span))
+			var root := p+Vector2(sign_x*4,(j-1.5)*5)
+			var dir := Vector2(sign_x*cos(theta),sin(theta))
+			var flap := 1.0
+			if run.profile.options.motion_hud:
+				flap += sin(f.phase+j*1.69)*f.amplitude*.17
+			segment(root,root+dir*(43.-j*2.36)*flap,color,2.25)
+	segment(p+Vector2.UP*15,p+Vector2.DOWN*18,paper,3.5)
+	label(HEAD,"날개  "+run.wing_label(),p.x-66,52,20,paper,RIGHT,210.)
+	label(MONO,"%d%%  /  %.1f Hz"%[roundi(f.span*100),f.freq],p.x-66,79,15,paper,RIGHT,213.)
+	var mode := "수동" if f.manual else ("호버" if f.aid_hover else "순항")
+	var gear_text := "기어 내림" if f.gear>.89 else ("기어 이동" if f.gear>.1 else "기어 올림")
+	label(HEAD,"%s   ·   %s"%[mode,gear_text],w-44,109,16,PEACH if f.manual else paper,RIGHT,207.)
+
+func _sight() -> void:
+	if cam.mode not in [Rig.CHASE,Rig.PILOT]:
+		aim=mid
+		return
+	var projected := cam.unproject_position(f.pos+f.forward*1050.)/ratio
+	if cam.is_position_behind(f.pos+f.forward*1050.):
+		return
+	aim=projected
+	if aim.distance_to(mid)>h*.39:
+		return
+	var radius := 14. if not cam.augment else 24.
+	var color := cyan if run.battle!=null and run.battle.locked else paper
+	if not inside and run.profile.options.motion_hud:
+		for s in [-1,1]:
+			var axis := Vector2.RIGHT.rotated(f.bank*.78)
+			var n := Vector2(-axis.y,axis.x)
+			var pos := mid+Vector2.UP*23+n*clampf(rad_to_deg(f.pitch)*2.5,-125,125)
+			segment(pos+axis*s*107.,pos+axis*s*163.,Color(paper,.58),1.2)
+			segment(pos+axis*s*163.,pos+axis*s*163.+n*7.,Color(paper,.68),1.3)
+			segment(mid+Vector2(s*171.,-23),mid+Vector2(s*184.,-23),Color(paper,.71),1.45)
+	for i in 4:
+		var a := float(i)*PI/2.
+		var d := Vector2(cos(a),sin(a))
+		segment(aim+d*(radius-4.),aim+d*(radius+5.),color,1.9)
+		arc(aim,radius,Color(color,.74),1.2,a+.21,a+1.33)
+	draw_circle(aim,2.7,Color(BLACK,.5))
+	draw_circle(aim,1.75,color)
+	if f.speed>13 and not cam.is_position_behind(f.pos+f.vel.normalized()*750.):
+		var velocity := cam.unproject_position(f.pos+f.vel.normalized()*750.)/ratio
+		if velocity.distance_to(aim)>29. and velocity.distance_to(mid)<h*.39:
+			arc(velocity,7.,cyan,1.55)
+			for dir in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP]:
+				segment(velocity+dir*7.,velocity+dir*14.,cyan)
+
+func _tape(alt: bool) -> void:
+	var x := w-151. if alt else 151.
+	var y := h*.475
+	var dir := -1 if alt else 1
+	var value := maxf(f.height,0.) if alt else f.speed*3.6
+	var unit := "m" if alt else "km/h"
+	var title := "지상고" if alt else "속도"
+	for i in range(-5,7):
+		var n := floori(value/10.)+i
+		var cy := y+(value-n*10.)*2.15
+		var fade := clampf(1.14-absf(cy-y)/112.,.0,1.)
+		if n<0 or fade<.09 or absf(cy-y)<27.:
+			continue
+		segment(Vector2(x,cy),Vector2(x-dir*(13 if n%5==0 else 7),cy),Color(paper,.73*fade))
+		if n%5==0:
+			label(MONO,str(n*10),x-dir*42,cy+5,14,Color(paper,fade),MID,54.)
+	var start := Vector2(x,y)
+	var left := x-99. if not alt else x+4.
+	mark([start+Vector2(dir*4,0),start+Vector2(-dir*10,-24),start+Vector2(-dir*103,-24),start+Vector2(-dir*103,24),start+Vector2(-dir*10,24)],Color(INK,.66))
+	segment(Vector2(x,y-111),Vector2(x,y-31),faint,1.)
+	segment(Vector2(x,y+31),Vector2(x,y+111),faint,1.)
+	label(NUM,"%d"%roundi(value),x-dir*54,y+15,40,paper,MID,98.)
+	label(HEAD,title,x-dir*62,y-43,17,paper,MID,90.)
+	label(MONO,unit,x-dir*65,y+46,15,paper,MID,80.)
+	var readout := ("%+.1f m/s"%f.vel.y) if alt else ("%.1f G"%f.g_load)
+	label(MONO,readout,x-dir*55,y+143,17,PEACH if alt and f.vel.y< -15. else paper,MID,128.)
+
+func _condition() -> void:
+	var x := 277.
+	var y := h-109.
+	var health := RED if f.health<26. else paper
+	label(HEAD,"내구도",x,y,17,health)
+	label(MONO,"%03d"%roundi(f.health),x+239,y,18,health,RIGHT,59.)
+	meter(x,y+11,239,6,f.health*.01,health,12)
+	label(HEAD,"엔진",x,y+53,17,paper)
+	label(MONO,"%d %%"%roundi(f.engine*100.),x+239,y+53,17,paper,RIGHT,90.)
+	meter(x,y+65,239,4,f.engine,PEACH if f.engine>.92 else cyan)
+	if run.battle==null:
+		label(HEAD,"풍속",w-227,y,17,paper)
+		label(MONO,"%.1f m/s"%f.wind.length(),w-48,y,17,paper,RIGHT,145.)
+		label(HEAD,"해발 고도",w-227,y+45,17,paper)
+		label(MONO,"%d m"%roundi(f.pos.y),w-48,y+45,17,paper,RIGHT,122.)
+
+func _radar() -> void:
+	var p := minimap
+	draw_circle(p,92.,Color(INK,.42))
+	arc(p,91.,Color(paper,.68))
+	arc(p,47.,Color(paper,.24),1.1)
+	for i in 32:
+		var dir := Vector2.from_angle(i*PI/16.)
+		segment(p+dir*91,p+dir*(82. if i%4==0 else 87.),Color(paper,.68),1.1)
+	var north := Vector2.UP.rotated(-f.yaw)
+	label(MONO,"N",p.x+north.x*104,p.y+north.y*104+5,15,PEACH,MID,21.)
+	arrow(p,Vector2.UP,10.,paper)
+	for dir in [-1,1]:
+		segment(p+Vector2(dir*6,-8),p+Vector2(dir*50,-72),Color(paper,.22),1.)
+	for i in Planet.SITES.size():
+		var v := Planet.SITES[i]-Vector2(f.pos.x,f.pos.z)
+		var chosen := run.show_nav and i==run.nav
+		if v.length()>1700. and not chosen:
+			continue
+		if v.length()<125 and not chosen:
+			continue
+		var at := p+(v.rotated(-f.yaw)*.048).limit_length(79)
+		diamond(at,6.,cyan if chosen else paper)
+	if run.battle!=null:
+		for enemy in run.battle.targets:
+			var rel: Vector3=enemy.pos-f.pos
+			var vec := Vector2(rel.x,rel.z).rotated(-f.yaw)
+			var mark_at := p+(vec*.048).limit_length(80.)
+			if enemy.air:
+				arrow(mark_at,vec,6.,RED)
+			else:
+				box(mark_at.x-3.6,mark_at.y-3.6,7.2,7.2,RED)
+			if enemy==run.battle.focus:
+				arc(mark_at,9.,PEACH,1.6)
+
+func _markers() -> void:
+	if run.show_nav:
+		var dest := run.destination()+Vector3.UP*5.
+		var text: String = Planet.NAMES[run.nav]+"   "+distance_string(f.pos.distance_to(dest))
+		world_pin(dest,text,cyan,12.)
+	if run.battle!=null:
+		run.battle.draw_targets(self)
+	if run.worm!=null and run.worm.threat>0.:
+		world_pin(run.worm.head_pos,"잠행종",PEACH,13.)
+
+func world_pin(at: Vector3, msg: String, ink: Color, r: float) -> void:
+	var p := cam.unproject_position(at)/ratio
+	var behind := cam.is_position_behind(at)
+	if behind:
+		p=mid-(p-mid)
+	var extent := Vector2(w*.5-277.,h*.30)
+	var norm := (p-mid)/extent
+	if norm.length()>1. or behind:
+		if norm.length_squared()<.0001:
+			norm=Vector2.DOWN
+		var unit := norm.normalized()
+		p=mid+unit*extent
+		arrow(p,unit,12.,ink)
+		p-=unit*25.
+	else:
+		diamond(p,r+1.,Color(INK,.64),3.)
+		diamond(p,r,ink,1.9)
+	if not msg.is_empty():
+		label(HEAD,msg,p.x,p.y+33,15,ink,MID,249.)
+
+func _ordnance() -> void:
+	var b=run.battle
+	var x := w-321
+	var y := h-117
+	label(HEAD,b.weapon_name(),x,y,23,paper)
+	label(NUM,b.ammo_string(),w-47,y+2,38,paper,RIGHT,138.)
+	meter(x,y+15,274,6,b.energy*.01,cyan,14)
+	label(KR,"에너지   %d%%"%roundi(b.energy),x,y+47,17,cyan)
+	label(HEAD,"플레어   %02d"%b.flares,w-47,y+47,17,paper,RIGHT,147.)
+	label(KR,"보조  ·  "+b.secondary_name(),x,y+80,16,paper)
+	if b.shield:
+		label(HEAD,"실드 작동",w-47,y+80,16,cyan,RIGHT,120.)
+
+func _pilot_ordnance() -> void:
+	var b=run.battle
+	label(HEAD,b.weapon_name(),w-45,h-138,20,paper,RIGHT,206.)
+	label(MONO,str(roundi(b.energy))+"%   /   FLR "+str(b.flares),w-45,h-100,17,cyan,RIGHT,246.)
+
+func _messages() -> void:
+	if not run.warning.is_empty():
+		var a := .82+.18*blink
+		var len := maxf(213.,HEAD.get_string_size(run.warning,LEFT,-1,21).x+73.)
+		cut(mid.x-len*.5,97,len,42,Color(.24,.067,.032,.82),8)
+		label(HEAD,run.warning,mid.x,126,21,Color(Color("ffcc90"),a),MID,len-16.)
+	if not run.objective.is_empty():
+		var bottom := h-56 if not inside else 203.
+		var len := minf(526.,w*.37)
+		cut(mid.x-len*.5,bottom-84,len,91,Color(INK,.71))
+		label(HEAD,run.objective,mid.x,bottom-48,21,paper,MID,len-32)
+		label(KR,run.hint,mid.x,bottom-15,17,paper,MID,len-32)
+		meter(mid.x-len*.5+13,bottom+3,len-26,3,run.progress,PEACH)
+	if run.tip_time>0 and not run.tip.is_empty() and run.profile.options.subtitles:
+		var fade := minf(1.,run.tip_time*2.25)
+		var y := h-64. if not inside else h*.53
+		if not run.objective.is_empty() and not inside:
+			y-=112
+		var len := HEAD.get_string_size(run.tip,LEFT,-1,18).x+48.
+		cut(mid.x-len*.5,y-30,len,45,Color(INK,.67*fade),7.)
+		label(HEAD,run.tip,mid.x,y,18,Color(paper,fade),MID,len)

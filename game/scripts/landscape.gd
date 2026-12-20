@@ -42,22 +42,23 @@ func create(p: Planet) -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.ambient_light_sky_contribution = .5
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = .96
 	env.tonemap_white = 5.0
 	env.fog_enabled = true
 	env.fog_sky_affect = 0
 	env.fog_light_energy = 1.05
-	env.fog_sun_scatter = .18
+	env.fog_sun_scatter = .09
 	env.glow_enabled = true
 	env.glow_intensity = .54
 	env.glow_strength = .95
 	env.glow_bloom = .025
 	env.glow_hdr_threshold = 1.25
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.02
+	env.adjustment_contrast = 1.058
 	env.adjustment_saturation = .97
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
+	sun.light_specular = .47
 	sun.shadow_bias = .035
 	sun.shadow_normal_bias = .93
 	sun.directional_shadow_max_distance = 560.
@@ -136,8 +137,8 @@ func set_day(hour: float, storm: float) -> void:
 	var light := smoothstep(-.15,.29,altitude)
 	var noon := smoothstep(.03,.78,altitude)
 	sun_vector = Vector3(-sin(angle),altitude,-.54+sin(angle)*.15).normalized()
-	var sky_top := Color("09101f").lerp(Color("625b61").lerp(Color("386580"),noon),light)
-	var haze := Color("5f6578").lerp(Color("fcb567").lerp(Color("f9d8a3"),noon),light)
+	var sky_top := Color("080e21").lerp(Color("445466").lerp(Color("194969"),noon),light)
+	var haze := Color("5f6578").lerp(Color("ffb672").lerp(Color("f3dfbd"),noon),light)
 	var solar_color := Color("ef9250").lerp(Color("ffecc6"),smoothstep(-.025,.52,altitude))
 	haze = haze.lerp(Color("ba793c"),storm)
 	material.set_shader_parameter("sun_dir",sun_vector)
@@ -151,8 +152,8 @@ func set_day(hour: float, storm: float) -> void:
 	sun.light_energy = (.25 + light*1.41 + noon*.54)*(1.0-.87*storm)
 	var sd := sun_vector if altitude>0.0 else -sun_vector
 	sun.look_at_from_position(sd*100.,Vector3.ZERO,Vector3.UP)
-	env.ambient_light_color = Color("8496bb").lerp(Color("bac9d6"),light).lerp(Color("ffc988"),storm)
-	env.ambient_light_energy = .24 + .44*light + .11*storm
-	env.fog_light_color = haze
-	env.fog_density = .000193 + pow(storm,2.5)*.0092
-	env.fog_light_energy = .31 + .74*light
+	env.ambient_light_color = Color("8496bb").lerp(Color("afc5dd"),light).lerp(Color("ffc988"),storm)
+	env.ambient_light_energy = .23 + .355*light + .16*storm
+	env.fog_light_color = haze.lerp(Color("ab9386"),.235*(1.-storm))
+	env.fog_density = .000169 + pow(storm,2.5)*.0092
+	env.fog_light_energy = .20 + .51*light

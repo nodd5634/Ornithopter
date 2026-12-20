@@ -9,6 +9,7 @@ var pitch := 0.0
 var bank := 0.0
 var boost := false
 var brake := false
+var steady := false
 var primary := false
 var secondary := false
 var shield := false
@@ -23,6 +24,7 @@ func clear() -> void:
 	bank = 0.0
 	boost = false
 	brake = false
+	steady = false
 	primary = false
 	secondary = false
 	shield = false

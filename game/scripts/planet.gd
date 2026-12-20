@@ -14,6 +14,49 @@ const PAD_RADIUS := 28.0
 const PAD_HEIGHT := 0.38
 var bytes: PackedByteArray
 var structures: Array[Dictionary] = []
+var rocks: Dictionary = {}
+
+func register_structure(center: Vector3, size: Vector3) -> void:
+	var box := AABB(center-.5*size,size)
+	structures.append({"box":box,"camera":box.grow(.4),"contact":box.grow(.82),"center":center,
+		"radius":size.length()*.5+3.})
+
+func camera_guard(pivot: Vector3, eye: Vector3) -> Vector3:
+	var best := eye
+	var reach := eye.distance_to(pivot)
+	for entry in structures:
+		if pivot.distance_to(entry.center)>entry.radius+reach:
+			continue
+		var hit: Variant = entry.camera.intersects_segment(pivot,best)
+		if hit is Vector3:
+			best = hit.lerp(pivot,.06)
+	for stone_center in near_rocks(eye):
+		var d: Vector3 = eye-Vector3(stone_center.x,stone_center.y,stone_center.z)
+		if d.length_squared()<pow(stone_center.w+1.0,2.):
+			best.y = maxf(best.y,stone_center.y+stone_center.w+1.)
+	return best
+
+func obstacle(a: Vector3, b: Vector3, margin := true) -> Variant:
+	var path := a.distance_to(b)
+	var best: Variant = null
+	for e in structures:
+		if a.distance_to(e.center)>e.radius+path:
+			continue
+		var box: AABB = e.contact if margin else e.box
+		var hit: Variant = box.intersects_segment(a,b)
+		if hit is Vector3:
+			path = a.distance_to(hit)
+			b = hit
+			best = hit
+	for rock in near_rocks(b):
+		var center := Vector3(rock.x,rock.y,rock.z)
+		if b.distance_squared_to(center) < pow(rock.w+(.85 if margin else 0.),2.):
+			return b
+	return best
+
+func near_rocks(p: Vector3) -> Array:
+	var chunk := Vector2i(floori(p.x/256.),floori(p.z/256.))
+	return rocks.get(chunk,[])
 
 func _init() -> void:
 	bytes = FileAccess.get_file_as_bytes("res://assets/world/land.bin")

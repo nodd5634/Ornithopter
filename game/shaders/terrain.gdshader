@@ -32,12 +32,14 @@ void vertex(){
 	vec2 ij = VERTEX.xz;
 	float mesh_step = MODEL_MATRIX[0][0];
 	float edge = max(abs(ij.x),abs(ij.y));
-	ij = mix(ij, floor(ij*.5)*2., smoothstep(grid_size*.77,grid_size,edge));
-	VERTEX.xz = ij;
-	vec2 p = MODEL_MATRIX[3].xz + ij*mesh_step;
+	float morph = smoothstep(grid_size*.77,grid_size,edge);
+	vec2 raw = MODEL_MATRIX[3].xz/mesh_step + ij;
+	// Lock samples to world space. Both sides share the same snapped seam.
+	vec2 p = mix(floor(raw),floor(raw*.5)*2.,morph)*mesh_step;
+	VERTEX.xz = (p-MODEL_MATRIX[3].xz)/mesh_step;
 	vec4 survey_value = topo(p);
 	float h = elevation(survey_value);
-	float radius = max(3.0,mesh_step*.57);
+	float radius = max(3.0,mesh_step*.57*(1.+morph));
 	float dx = surf(p-vec2(radius,0.))-surf(p+vec2(radius,0.));
 	float dz = surf(p-vec2(0.,radius))-surf(p+vec2(0.,radius));
 	wake = 0.;
@@ -76,7 +78,7 @@ void fragment(){
 	float dust = large_tex.b*.8+medium_tex.b*.38+small_tex.b*.12;
 	float stripe = (medium_tex.g-.5)*.066 + (large_tex.g-.5)*.12;
 	float dune_light = clamp(.13 + dust*.47 + .16*nw.y + stripe + (small_tex.a-.5)*.09*closeup,.0,1.);
-	vec3 sand = mix(vec3(.32,.132,.045),vec3(.91,.60,.315), dune_light);
+	vec3 sand = mix(vec3(.229,.087,.025),vec3(.87,.51,.226), dune_light);
 	sand *= 1.+.09*stripe+.085*(small_tex.g-.5)*closeup;
 	sand *= 1.+(small_tex.a-.5)*.17*closeup;
 	vec2 cliff_uv = vec2(uv.x-uv.y*.69,wp.y*1.6+medium_tex.b*4.+large_tex.g*3.);
@@ -84,11 +86,11 @@ void fragment(){
 	float bands = .5+.5*sin(wp.y*.35+large_tex.b*4.+medium_tex.b*.8);
 	float fault = clamp(.17 +.63*large_tex.b+.16*bands+.23*cliff.g-.23*cliff.b+.18*(small_tex.b-.45),0.,1.);
 	vec3 rock = mix(vec3(.045,.024,.018),vec3(.36,.185,.088),fault);
-	rock *= .74+.43*cliff.g+.21*(cliff.a-.5)*closeup+.27*medium_tex.g;
+	rock *= .59+.56*cliff.g+.21*(cliff.a-.5)*closeup+.265*medium_tex.g;
 	float lee = clamp(.56 - dot(nw,sun_dir)*.92,0.,1.);
 	vec3 surface = mix(sand,rock,stone);
-	surface *= vec3(1.-.063*lee,1.-.107*lee,1.-.079*lee);
-	surface *= (1.-terrain_data.z*.38) * clamp(terrain_data.y,.36,1.);
+	surface *= vec3(1.-.16*lee,1.-.154*lee,1.-.039*lee);
+	surface *= (1.-terrain_data.z*.405) * clamp(terrain_data.y,.36,1.);
 	vec2 sand_n = dir*ripple + (small_tex.gb-.5)*.048*closeup;
 	vec2 rock_n = (cliff.gb-.5)*.42 + (medium_tex.gb-.5)*.39;
 	vec2 bumps = mix(sand_n,rock_n,stone);
@@ -96,7 +98,7 @@ void fragment(){
 	if (wake>.01) {surface *= 1.+wake*.016;}
 	ALBEDO = surface;
 	NORMAL = normalize((VIEW_MATRIX*vec4(nw,.0)).xyz);
-	SPECULAR = mix(.26,.32,stone);
+	SPECULAR = mix(.18,.245,stone);
 	ROUGHNESS = mix(.84,.89,stone)-.09*small_tex.r*closeup;
 	AO = mix(.4,1.,terrain_data.y);
 	AO_LIGHT_AFFECT = .33;

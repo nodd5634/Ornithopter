@@ -1,0 +1,263 @@
+extends RefCounted
+
+const Planet = preload("res://scripts/planet.gd")
+const Flight = preload("res://scripts/flight.gd")
+const Command = preload("res://scripts/command.gd")
+const Profile = preload("res://scripts/profile.gd")
+const FREE := 0
+const TRAINING := 1
+const COMBAT := 2
+const SURVIVAL := 3
+const CINEMA := 4
+const ATTRACT := 5
+const MODES := ["자유 비행","비행 훈련","전투 출격","생존 비행","시네마틱","격납고"]
+const DAY_TIMES := [6.85,10.22,13.13,16.31,17.66,21.65]
+const TIME_SPEED := [0.,.0025,.012,.055]
+var world: Planet
+var profile: Profile
+var f := Flight.new()
+var c := Command.new()
+var mode := FREE
+var active := false
+var hud := true
+var hour := 16.31
+var time := 0.
+var dt_acc := 0.
+var storm := 0.
+var weather_mode := 0
+var nav := 1
+var spawn := 0
+var show_nav := false
+var total_distance := 0.
+var ground_timer := 0.
+var repair := 0.
+var tip := ""
+var tip_time := 0.
+var warning := ""
+var event_queue: Array[Dictionary] = []
+var checkup := 0.
+var victory := false
+var finished := false
+var objective := ""
+var hint := ""
+var progress := 0.
+var phase := 0
+var score := 0
+var stage_text := ""
+var battle
+var worm
+var damage_alarm := 0.
+var wind_peak := 0.
+
+func init(p: Planet, settings: Profile) -> void:
+	world=p
+	profile=settings
+
+func begin(selected: int, at := 0, override_height := -1.) -> void:
+	mode=selected
+	spawn=at
+	nav=(spawn+1)%Planet.SITES.size()
+	show_nav=false
+	c.clear()
+	f=Flight.new()
+	var altitude := 110. if mode in [FREE,CINEMA,COMBAT,SURVIVAL] else 0.
+	if override_height>=0:
+		altitude = override_height
+	f.start(world,world.site_pos(at),altitude)
+	if mode==CINEMA:
+		f.vel = Vector3.FORWARD*48
+		f.aid_hover=false
+	apply_assists()
+	hud=mode not in [CINEMA,ATTRACT]
+	active=true
+	hour=[16.31,9.12,15.31,16.65,17.02,16.7][mode]
+	weather_mode=profile.options.storm
+	storm=0.0
+	time=0.
+	total_distance=0.
+	ground_timer=0.
+	repair=0.
+	tip=""
+	tip_time=0.
+	event_queue.clear()
+	warning=""
+	finished=false
+	victory=false
+	objective=""
+	hint=""
+	progress=0.
+	phase=0
+	score=0
+	stage_text=""
+	damage_alarm=0
+	wind_peak=0
+	checkup=0
+	if mode!=ATTRACT:
+		profile.data.sorties+=1
+	if mode==FREE:
+		notify("%s 전진    %s 상승    %s 날개 접기    %s 조작 안내"%[key("forward"),key("up"),key("wings"),key("help")],7.)
+
+func key(label: String) -> String:
+	return profile.key_label(label)
+
+func apply_assists() -> void:
+	f.aid_level=profile.options.level
+	f.aid_damp=profile.options.stability
+	f.aid_height=profile.options.altitude
+	f.aid_hover=profile.options.hover and mode!=CINEMA
+	f.set_manual(profile.options.manual)
+	if mode==TRAINING:
+		f.aid_level=true
+		f.aid_damp=true
+		f.aid_height=true
+		f.aid_hover=true
+		f.set_manual(false)
+
+func notify(msg: String, duration:=2.4) -> void:
+	tip=msg
+	tip_time=duration
+
+func emit(kind: String, pos: Vector3, direction:=Vector3.ZERO, intensity:=1.) -> void:
+	if event_queue.size()<192:
+		event_queue.append({"kind":kind,"pos":pos,"v":direction,"power":intensity})
+
+func act(action: String) -> void:
+	if finished or f.dead:
+		return
+	match action:
+		"wings","partial":
+			if action=="partial":
+				f.toggle_partial()
+			else:
+				f.toggle_fold()
+			emit("servo",f.pos,Vector3.ZERO,f.wing_target)
+			notify("날개 전개" if f.wing_target>.8 else ("날개 접기" if f.wing_target<.2 else "날개 부분 전개"),1.4)
+		"gear":
+			if f.on_ground and f.gear_target:
+				notify("이륙 후 착륙 장치를 접을 수 있습니다")
+			else:
+				f.gear_target=not f.gear_target
+				notify("착륙 장치 내림" if f.gear_target else "착륙 장치 올림",1.5)
+				emit("gear",f.pos)
+		"hover":
+			f.toggle_hover()
+			notify("호버 보조 켜짐" if f.aid_hover else "호버 보조 꺼짐  ·  관성 비행")
+		"manual":
+			f.set_manual(not f.manual)
+			notify("수동 비행  ·  비행 보조 해제" if f.manual else "비행 보조 복원")
+		"hud":
+			hud=not hud
+		"waypoint":
+			if show_nav:
+				nav=(nav+1)%Planet.SITES.size()
+			show_nav=true
+			notify("항법 목표   "+Planet.NAMES[nav])
+		"hour":
+			if mode in [CINEMA,FREE]:
+				var next_time: float = DAY_TIMES[0]
+				for t in DAY_TIMES:
+					if t>hour+.08:
+						next_time=t
+						break
+				hour=next_time
+				notify("현지 시각   "+time_string())
+		"weather":
+			if mode in [CINEMA,FREE]:
+				weather_mode=1 if weather_mode==2 or storm>.75 else 2
+				notify("맑음" if weather_mode==1 else "모래폭풍 접근")
+
+func time_string() -> String:
+	return "%02d:%02d"%[floori(hour),floori(fmod(hour*60.,60.))]
+
+func destination() -> Vector3:
+	return world.site_pos(nav)
+
+func warning_text() -> String:
+	if f.dead:
+		return f.last_cause
+	if f.wing_target<.2 and f.on_ground and c.climb>.05:
+		return key("wings")+"   날개를 전개하세요"
+	if f.on_ground:
+		return ""
+	if f.pos.y>Flight.CEILING-210:
+		return "상승 한계"
+	if f.span<.44:
+		return "즉시 날개 전개" if f.height<80.+absf(f.vel.y)*1.4 else "양력 상실"
+	if f.height<16. and f.gear<.4 and f.vel.y< -1.7:
+		return "착륙 장치 확인"
+	if f.vel.y < -12. and f.height < 8. + pow(f.vel.y,2.)/27.:
+		return "급강하  ·  기수를 올리세요"
+	if f.speed>41.:
+		for i in 3:
+			var p := f.pos+f.vel*(.52+.54*i)
+			if p.y-world.ground(p)<7.2:
+				return "전방 지형 주의"
+	if f.health<24:
+		return "기체 손상  ·  출력 제한"
+	if storm>.71:
+		return "모래폭풍  ·  시계 불량"
+	return ""
+
+func wing_label() -> String:
+	if f.span<.05:
+		return "접힘"
+	if absf(f.wing_target-f.span)>.01:
+		return "접는 중" if f.wing_target<f.span else "펼치는 중"
+	if f.span<.79:
+		return "부분 전개"
+	if f.gliding:
+		return "활공"
+	return "전개"
+
+func _ground(dt: float) -> void:
+	if not f.on_ground:
+		ground_timer=0.
+		repair=0.
+		return
+	ground_timer+=dt
+	var site := world.closest_site(f.pos)
+	var center := world.site_pos(site)
+	if f.pos.distance_to(center)<=Planet.PAD_RADIUS and f.speed<1.1:
+		repair+=dt
+		if repair>1.5:
+			f.health=minf(100.,f.health+dt*19.)
+			if repair-dt<=1.5 and f.touchdown_count>0:
+				notify(Planet.NAMES[site]+"  ·  착륙 확인  /  기체 정비 중",3.)
+				if f.pos.distance_to(center)<8. and f.gear>.93:
+					profile.data.precise_landings+=1
+	else:
+		repair=0.
+	if f.last_impact>0.:
+		emit("land",f.pos,f.vel,f.last_impact)
+
+func tick(dt: float) -> void:
+	if finished or not active or f.dead:
+		return
+	time+=dt
+	hour=fposmod(hour+TIME_SPEED[profile.options.day_speed]*dt,24.)
+	tip_time=maxf(0,tip_time-dt)
+	damage_alarm=maxf(0,damage_alarm-dt)
+	var wanted_storm := 0.
+	if mode in [FREE,CINEMA]:
+		if weather_mode==2:
+			wanted_storm=1.
+		elif weather_mode==0:
+			wanted_storm=smoothstep(.78,.99,sin(time*.019-1.8+f.pos.x*.00053-f.pos.z*.00028))
+	storm=move_toward(storm,wanted_storm,dt*.12)
+	f.step(dt,c,world,storm)
+	total_distance+=dt*f.speed
+	wind_peak=maxf(wind_peak,f.wind.length())
+	_ground(dt)
+	checkup-=dt
+	if checkup<=0:
+		checkup=.124
+		warning=warning_text()
+		if not warning.is_empty() and damage_alarm<=0:
+			damage_alarm=2.05
+			emit("alert",f.pos)
+		var site := world.closest_site(f.pos)
+		if not (profile.data.sites & (1<<site)) and f.pos.distance_to(world.site_pos(site))<315.:
+			profile.data.sites|=1<<site
+			notify("신규 탐사 지점  ·  "+Planet.NAMES[site],4.)
+	if f.dead:
+		emit("destroy",f.pos,f.vel)
