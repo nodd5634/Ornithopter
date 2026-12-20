@@ -1,0 +1,13 @@
+/.tools/
+/.work/
+/dist/
+/artifacts/
+/game/.godot/
+/game/.import/
+*.tmp
+*.log
+__pycache__/
+*.pyc
+*.translation
+*.pck
+*.exe
