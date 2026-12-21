@@ -43,6 +43,8 @@ var path := "user://pilot.cfg"
 var options: Dictionary = DEFAULTS.duplicate(true)
 var bindings: Dictionary = KEYS.duplicate(true)
 var data := {"aerobatics":0,"acro_best":0,"combat_best":0,"survival_best":0,"lessons":0,"sorties":0,"distance":0,"sites":1,"rings":0,"precise_landings":0}
+var loadout:=[]
+var ammunition:=0
 var last_error := OK
 
 func read(custom_path := "") -> void:
@@ -53,6 +55,11 @@ func read(custom_path := "") -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(path)!=OK:
 		return
+	var saved:Variant=cfg.get_value("hangar","loadout",[])
+	if saved is Array:
+		loadout=saved
+	var rounds:Variant=cfg.get_value("hangar","rounds",0)
+	if rounds is int: ammunition=clampi(rounds,0,1)
 	for key in options:
 		var v: Variant = cfg.get_value("preferences",key,DEFAULTS[key])
 		if typeof(v)!=typeof(DEFAULTS[key]):
@@ -94,6 +101,8 @@ func write() -> bool:
 		return true
 	var cfg := ConfigFile.new()
 	cfg.set_value("schema","bindings",3)
+	cfg.set_value("hangar","loadout",loadout)
+	cfg.set_value("hangar","rounds",ammunition)
 	for key in options:
 		cfg.set_value("preferences",key,options[key])
 	for key in bindings:

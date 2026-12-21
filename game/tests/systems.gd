@@ -1,0 +1,177 @@
+extends SceneTree
+
+const Session=preload("res://scripts/sortie.gd")
+const Profile=preload("res://scripts/profile.gd")
+const Planet=preload("res://scripts/planet.gd")
+const Flight=preload("res://scripts/flight.gd")
+const Battle=preload("res://scripts/battle.gd")
+const Rack=preload("res://scripts/rack.gd")
+const Field=preload("res://scripts/field.gd")
+const DT:=1./120.
+var session:=Session.new()
+var user:=Profile.new()
+var world:=Planet.new()
+var b:Battle
+var f:Flight
+var fails:=0
+var total:=0
+
+func reset(h:=110.) -> void:
+	session.begin(Session.FREE,0,h)
+	f=session.f
+	b=session.battle
+
+func tick(t:float) -> void:
+	for i in roundi(t/DT):
+		session.tick(DT)
+		session.event_queue.clear()
+
+func check(cond:bool,why:String,x:Variant=null) -> void:
+	total+=1
+	if not cond: fails+=1
+	print("PASS " if cond else "FAIL ",why," | ",x)
+
+func _initialize() -> void:
+	user.path="user://test_hangar.cfg"
+	session.init(world,user)
+	reset()
+	b.assisted=false
+	for sign_x in [-1.,1.]:
+		f.orient(Basis(Vector3.FORWARD,.62*sign_x)*Basis(Vector3.RIGHT,.44)*Basis(Vector3.UP,.881))
+		b.reload[0]=0.
+		b._fire(0,session)
+		var actual:=b.rounds.back() as Battle.Round
+		var expected:=f.pos+f.axes*Vector3(1.05*sign_x,-.67,-4.952)
+		check(actual.pos.distance_to(expected)<.001 and actual.vel.normalized().dot(f.forward)>.999,"rotated gun muzzle "+str(sign_x),[expected,actual.pos])
+		check(session.event_queue.back().pos==actual.pos,"flash and shot share socket")
+	reset()
+	session.c.secondary=true
+	tick(.05)
+	session.c.secondary=false
+	check(b.rack.aperture>0 and b.fired[2]==0 and b.ammo[2]==14,"queued, closed interlock",b.rack.aperture)
+	tick(.37)
+	check(b.rack.bay==Rack.Bay.OPEN and b.rounds.is_empty(),"fully open before release",b.rack.bay)
+	tick(.1)
+	check(b.rack.bay==Rack.Bay.LAUNCHING and b.fired[2]==1 and b.last_slot==4 and b.ammo[2]==13,"single tap retained and charged once",b.last_socket.origin)
+	tick(1.4)
+	check(b.rack.bay==Rack.Bay.CLOSED and b.rack.aperture==0.,"auto stow",b.rack.aperture)
+	session.c.secondary=true
+	tick(.17)
+	f.damage_part(Flight.Part.BAY,.8)
+	tick(1.)
+	check(b.rack.bay==Rack.Bay.JAMMED and b.ammo[2]==13 and b.rack.pending<0,"damage aborts queued launch",b.rack.aperture)
+	reset()
+	session.act("shield")
+	tick(.06)
+	check(b.field.state==Field.State.ACTIVATING and not b.shield,"arming")
+	tick(.14)
+	check(b.shield and b.field.requested,"low airspeed activation")
+	f.vel=Vector3.FORWARD*125.
+	tick(.05)
+	check(b.field.requested and not b.shield and b.field.state==Field.State.HIGH_SPEED,"airspeed suppresses without losing request",f.airspeed)
+	f.vel=Vector3.FORWARD*98.
+	tick(.24)
+	check(b.field.suppressed and not b.shield,"deadband while fast",f.airspeed)
+	f.vel=Vector3.FORWARD*65.
+	tick(.31)
+	check(b.shield and not b.field.suppressed,"automatic reactivation",f.airspeed)
+	f.vel=Vector3.FORWARD*97.
+	tick(.12)
+	check(b.shield,"deadband while active",f.airspeed)
+	b.strike_player(7.,"slow",session,15.,Battle.ENEMY_BOLT,f.pos+f.axes.x*3.+f.forward*1.21)
+	check(f.health<100. and f.wings.blades[5].health<1. and b.defended==0,"slow body passes / local wing hit")
+	var before:=f.health
+	b.strike_player(8.,"fast",session,410.,Battle.ENEMY_BOLT,f.pos+f.axes.x*3.)
+	check(f.health==before and b.defended==1 and b.field.impact.x>.98,"fast object absorbed locally",b.field.impact)
+	f.damage_part(Flight.Part.SHIELD,.41)
+	tick(.1)
+	check(b.field.state==Field.State.DAMAGED and b.field.stability<.6,"weakened generator",b.field.stability)
+	f.damage_part(Flight.Part.SHIELD,1.)
+	tick(.1)
+	check(b.field.requested and not b.shield and b.field.state==Field.State.DESTROYED,"generator failure")
+	reset()
+	check(not session.service("all"),"service unavailable in flight")
+	f.gear_target=true
+	session.c.climb=-1.
+	tick(10.)
+	session.c.clear()
+	tick(2.)
+	check(session.can_service() and f.touchdown_count==1,"stabilized pad landing",[f.height,f.health,session.repair])
+	f.gear=.5
+	check(not session.service("all"),"landing gear interlock")
+	f.gear=1.
+	f.vel.x=3.
+	check(not session.service("all"),"speed interlock")
+	f.vel.x=0.
+	f.pos.x+=34.
+	check(not session.service("all"),"pad boundary")
+	f.pos.x-=34.
+	b.ammo[2]=0
+	b.energy=3.
+	b.flares=0
+	f.damage_wing(2,1.)
+	f.damage_wing(4,.84,1)
+	f.damage_wing(4,.61,2)
+	f.damage_part(Flight.Part.ENGINE,.54)
+	f.damage_part(Flight.Part.GEAR,.6)
+	f.damage_part(Flight.Part.SHIELD,1.)
+	f.damage_part(Flight.Part.BAY,.91)
+	check(session.service("supply") and b.ammo[2]==14 and b.energy==100 and b.flares==8 and f.wings.blades[2].broken,"supply separate from repair")
+	check(session.service("repair",2) and not f.wings.blades[2].broken and f.wings.blades[4].hinge<.2,"individual blade replacement")
+	check(session.service("all") and f.parts[Flight.Part.ENGINE]==1. and f.wings.blades[4].quality==1. and f.parts[Flight.Part.BAY]==1. and f.parts[Flight.Part.SHIELD]==1. and f.parts[Flight.Part.GEAR]==1.,"systems restored")
+	var old_mass:=f.mass
+	var old_center:=f.center
+	check(not session.service("loadout",0,Rack.BOMB),"incompatible equipment rejected")
+	for i in 100:
+		session.service("loadout",2,Rack.EMPTY)
+		session.service("loadout",2,Rack.ROCKET)
+	check(f.mass==old_mass and f.center==old_center,"100 loadout cycles",f.mass)
+	session.service("loadout",2,Rack.EMPTY)
+	b._fire(Rack.ROCKET,session)
+	check(f.mass<old_mass and f.center.x>old_center.x and b.fired[1]==0,"removed pylon cannot fire",[old_mass,f.mass,old_center,f.center])
+	session.service("loadout",5,Rack.SHELL)
+	session.service("ammo")
+	check(session.service("save"),"hangar configuration saved")
+	var test:=Profile.new()
+	test.read(user.path)
+	check(test.loadout==b.rack.mounted and test.ammunition==1,"loadout restoration",test.loadout)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(user.path))
+	session.c.climb=1.
+	tick(3.)
+	check(not f.on_ground and f.height>28. and not f.dead and absf(f.bank)<.11,"post repair takeoff",[f.height,f.bank])
+	session.c.clear()
+	tick(2.)
+	b.auxiliary=Rack.SHELL
+	session.c.secondary=true
+	tick(.52)
+	check(b.fired[Rack.SHELL]==1 and b.last_slot==5,"internal HE",b.fired)
+	user.loadout.clear()
+	reset(65.)
+	var tower:=b.add_contact(f.pos,false)
+	b.auxiliary=Rack.BOMB
+	session.c.secondary=true
+	tick(.1)
+	session.c.clear()
+	tick(4.1)
+	check(b.fired[Rack.BOMB]==1 and tower.dead,"gravity bomb and splash",[tower.hp,b.fired])
+	reset(0.)
+	tick(2.)
+	for i in Rack.NODES.size(): session.service("loadout",i,-1)
+	session.c.climb=1.
+	tick(1.6)
+	session.c.clear()
+	session.c.drive=1.
+	tick(2.)
+	var light:=f.vel.dot(f.forward)
+	check(b.weapon<0 and b.secondary()<0 and b.weapon_name().is_empty(),"unarmed state")
+	reset(0.)
+	tick(2.)
+	session.c.climb=1.
+	tick(1.6)
+	session.c.clear()
+	session.c.drive=1.
+	tick(2.)
+	var heavy:=f.vel.dot(f.forward)
+	check(light>heavy+1.5,"loadout affects flight",[light,heavy])
+	print("SYSTEMS %d/%d"%[total-fails,total])
+	quit(1 if fails else 0)

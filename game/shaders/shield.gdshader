@@ -1,5 +1,7 @@
 shader_type spatial;
 render_mode unshaded,blend_add,depth_draw_never,cull_back;
+uniform vec3 impact = vec3(0.0,0.0,-1.0);
+uniform float activation = 0.;
 uniform float pulse = .0;
 uniform float energy = 1.;
 uniform float time = 0.;
@@ -12,6 +14,7 @@ void fragment(){
 	float scan=smoothstep(.82,1.,sin(p.z*16.+time*5.3));
 	float wave=pow(.5+.5*sin(p.z*3.7+time*3.4),3.);
 	vec3 ink=mix(vec3(1.,.23,.07),vec3(.064,.81,1.),smoothstep(.05,.32,energy));
-	ALBEDO=ink*(.53+rim*1.8+wave*.19+pulse*2.1);
-	ALPHA=clamp((.024+.32*rim+.07*wave+.044*scan)*(1.+pulse*1.6),.0,.62);
+	float ring=exp(-pow(abs(length(p-impact)-(1.-pulse)*1.84)*9.,2.))*pulse;
+	ALBEDO=ink*(.53+rim*1.8+wave*.19+pulse*.57+ring*4.0);
+	ALPHA=clamp(activation*(.018+.24*rim+.046*wave+.021*scan)+ring*.89,.0,.72);
 }

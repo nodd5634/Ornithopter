@@ -41,7 +41,7 @@ func _initialize() -> void:
 		s.c.primary=true
 		advance(.84 if kind in [0,3] else .1)
 		s.c.primary=false
-		advance(1.)
+		advance(1.7 if kind==2 else 1.)
 		check(b.fired[kind]>0 and b.hits>0 and unit.dead and b.destroyed==1, "weapon #%d damage"%kind,[b.fired,b.hits,b.energy,unit.hp])
 		check(b.energy<100. if kind==3 else b.ammo[kind]<Battle.PAYLOAD[kind],"weapon cost",b.ammo)
 	start()
@@ -50,7 +50,7 @@ func _initialize() -> void:
 	check(b.ammo[2]==13 and b.rounds.size()==1,"secondary rocket recharge",[b.ammo,b.rounds.size()])
 	s.c.clear()
 	s.act("cycle")
-	check(b.weapon==1,"change weapon",b.weapon_name())
+	check(b.weapon==0 and b.auxiliary==1,"cycle secondary only",b.secondary_name())
 	s.c.shield=true
 	advance(.21)
 	b.strike_player(30.,"check",s)

@@ -168,6 +168,6 @@ func sample(c: Command, dt: float) -> void:
 	c.brake=pressed("brake")
 	c.primary=pressed("primary")
 	c.secondary=pressed("secondary")
-	c.shield=pressed("shield")
+	c.shield=false # Shield demand is toggled at the press edge in Battle.act.
 	c.flare=pressed("flare")
 	rig.augment=pressed("zoom")

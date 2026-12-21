@@ -19,6 +19,7 @@ if (-not (Test-Path -LiteralPath $Godot)) { throw "Supply Godot 4.6.3 with -Godo
 $Tests = @(
     @{Name="physics"},
     @{Name="allocation"},
+    @{Name="systems"},
     @{Name="drivetrain"},
     @{Name="input"},
     @{Name="input"; Args=@("--read"); Out="input-restart"},

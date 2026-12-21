@@ -209,7 +209,7 @@ func render(b: Battle, cam: Camera3D, cockpit: bool) -> void:
 			if absf(dir.y)<.998:
 				m.basis=Basis.looking_at(dir)
 			flight[r.tag]=true
-			_line(r.pos-dir,r.pos-dir*6.2,.41+width,tint)
+			if r.kind!=Battle.BOMB: _line(r.pos-dir,r.pos-dir*6.2,.41+width,tint)
 		else:
 			_line(r.pos-dir*minf(22.,r.elapsed*900.),r.pos,width*1.6,tint)
 			_line(r.pos-dir*7.,r.pos,width,Color("fff4bd"))
@@ -222,9 +222,11 @@ func render(b: Battle, cam: Camera3D, cockpit: bool) -> void:
 		_line(b.beam_start,b.beam_end,.134,Color(.47,1.,1.))
 	if strips>0:
 		streaks.surface_end()
-	shell.visible=(b.shield or b.shield_ping>0.) and not cockpit
+	shell.visible=(b.field.opacity>.01 or b.shield_ping>0.) and not cockpit
 	if shell.visible:
 		shell.transform=Transform3D(b.f.axes*Basis.from_scale(Vector3(5.14,3.11,9.6)),b.f.pos)
 		shell_mat.set_shader_parameter("energy",b.energy*.01)
-		shell_mat.set_shader_parameter("pulse",b.shield_ping*4.5)
+		shell_mat.set_shader_parameter("pulse",b.shield_ping*2.84)
+		shell_mat.set_shader_parameter("impact",b.field.impact)
+		shell_mat.set_shader_parameter("activation",b.field.opacity)
 		shell_mat.set_shader_parameter("time",b.time)

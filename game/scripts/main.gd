@@ -104,7 +104,7 @@ func _ready() -> void:
 	controls.init(profile,cam)
 	Input.joy_connection_changed.connect(_device)
 	apply_options(true)
-	var starting_mode:=clampi(int(arg("--mode","0" if automated else "5")),0,Session.SCHOOL)
+	var starting_mode:=clampi(int(arg("--mode","0" if automated else "5")),0,Session.LAB)
 	start_session(starting_mode,clampi(int(arg("--site","0")),0,7),0. if flags.has("--pad") else float(arg("--alt","-1")))
 	if automated:
 		opening_page=arg("--page","")
@@ -353,9 +353,10 @@ func _physics_process(dt: float) -> void:
 		run.c.drive=1.
 	if automated:
 		if run.battle:
-			run.battle.weapon=int(arg("--weapon","0"))
+			if flags.has("--weapon"): run.battle.weapon=clampi(int(arg("--weapon","0")),0,5)
 		run.c.primary=flags.has("--fire")
 		run.c.shield=flags.has("--shield")
+		run.c.secondary=flags.has("--aux")
 		if flags.has("--flares") and run.time>.3 and run.time<.30833:
 			run.act("flare")
 	if trial:
@@ -387,6 +388,7 @@ func _process(dt: float) -> void:
 		if run.mode==Session.ATTRACT:
 			showcase.step(run,cam,dt)
 		model.animate(f,dt)
+		model.payload.sync(run.battle.rack if run.battle else null)
 		sites.animate(dt,run.hour)
 		landscape.track(f.pos)
 		landscape.set_day(run.hour,run.storm)
@@ -399,7 +401,7 @@ func _process(dt: float) -> void:
 			cam.follow(f,dt,world,run.storm,controls.pressed("look"))
 		if run.battle:
 			cockpit.panel.energy=run.battle.energy
-			cockpit.panel.weapon=run.battle.SHORT[run.battle.weapon]
+			cockpit.panel.weapon=run.battle.SHORT[run.battle.weapon] if run.battle.weapon>=0 else "SAFE"
 			cockpit.panel.remaining=run.battle.ammo_string()
 		else:
 			cockpit.panel.weapon="NAV"

@@ -13,8 +13,8 @@ const GUIDE := 4
 const MAP := 5
 const RESULT := 6
 const CONFIRM := 7
-const HOME_LABELS := ["자유 비행","비행 훈련","기동 훈련","전투 출격","생존 비행","시네마틱","설정","조작법","종료"]
-const HOME_INFO := ["제한 없이 사막을 탐험합니다.","이륙부터 착륙까지 9단계를 연습합니다.","회피 기동과 롤, 루프, 방향 반전을 연습합니다.","세 차례의 공중전에서 거점을 지킵니다.","폭풍을 뚫고 협곡의 중계 고리를 통과합니다.","계기를 숨기고 기체와 풍경을 감상합니다.","그래픽, 비행 보조, 입력과 소리를 조절합니다.","키를 바꾸거나 비행 안내서를 읽습니다.","비행 기록을 저장하고 게임을 종료합니다."]
+const HOME_LABELS := ["자유 비행","비행 훈련","기동 훈련","전투 출격","생존 비행","시네마틱","손상 비행","설정","조작법","종료"]
+const HOME_INFO := ["제한 없이 사막을 탐험합니다.","이륙부터 착륙까지 9단계를 연습합니다.","회피 기동과 롤, 루프, 방향 반전을 연습합니다.","세 차례의 공중전에서 거점을 지킵니다.","폭풍을 뚫고 협곡의 중계 고리를 통과합니다.","계기를 숨기고 기체와 풍경을 감상합니다.","손상 부위를 지정하고 비상 비행을 연습합니다.","그래픽, 비행 보조, 입력과 소리를 조절합니다.","키를 바꾸거나 비행 안내서를 읽습니다.","비행 기록을 저장하고 게임을 종료합니다."]
 const PAUSE_LABELS := ["비행 계속","항법 지도","다시 시작","설정","조작법","메인 메뉴","종료"]
 const GUIDE_TABS := ["키보드 · 마우스","게임패드","비행 안내","교전 · 생존"]
 const STROKE := Color(.84,.85,.79,.26)
@@ -187,11 +187,11 @@ func _home() -> void:
 	segment(Vector2(x+271,y-9.),Vector2(x+473,y-9.),Color(PEACH,.42),1.15)
 	shadow=false
 	spaced(FACE,"ORNITHOPTER",Vector2(x-4.,y+88),76,2.33,PARCHMENT)
-	var start:=top+253.
+	var start:=top+239.
 	var rw:=379.
 	for i in HOME_LABELS.size():
-		var main:=i<6
-		var iy:=start+i*55.+(23. if i>=6 else 0.)-maxf(0.,i-6)*5.
+		var main:=i<7
+		var iy:=start+i*51.+(21. if i>=7 else 0.)-maxf(0.,i-7)*4.
 		var selected:=i==focus
 		var text_ink:=PARCHMENT if main else Color("e0dbcf")
 		var shift:=0.
@@ -204,10 +204,10 @@ func _home() -> void:
 		if main:
 			label(MONO,"%02d"%(i+1),x+19.+shift,iy+28,16,PEACH if selected else Color("b5b7ac"))
 		else:
-			_menu_icon(Vector2(x+29.+shift,iy+21),i-1,text_ink)
+			_menu_icon(Vector2(x+29.+shift,iy+21),i-2,text_ink)
 		label(HEAD if main or selected else KR,HOME_LABELS[i],x+70.+shift,iy+31.,26 if main else 22,text_ink)
-		hit(Rect2(x-6,iy-7,rw+39,54 if main else 50),i)
-		if i==5:
+		hit(Rect2(x-6,iy-7,rw+39,51 if main else 47),i)
+		if i==6:
 			segment(Vector2(x,iy+56.),Vector2(x+rw-2.,iy+56.),STROKE,1.1)
 	label(KR,HOME_INFO[focus],x,h-74.,18,PARCHMENT)
 	var b:=w-87.

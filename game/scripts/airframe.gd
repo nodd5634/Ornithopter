@@ -31,6 +31,8 @@ var hull: MeshInstance3D
 var phase_clock := 0.0
 var blur := .56
 var traces: Array[MeshInstance3D] = []
+const PayloadView=preload("res://scripts/payload_view.gd")
+var payload:=PayloadView.new()
 var blade_material := ShaderMaterial.new()
 
 func build(texture: Texture2D) -> void:
@@ -68,11 +70,6 @@ func build(texture: Texture2D) -> void:
 		k.tube(Vector3(s*.84,.14,4.37),Vector3(s*.84,.14,4.39),.32,PLUME,14)
 		k.coat(.77,.36)
 		k.tube(Vector3(s*.84,.14,4.4),Vector3(s*.84,.14,4.45),.16,BLACK,12)
-		k.box(Vector3(s*1.39,-.52,-.73),Vector3(.92,.58,2.63),STEEL,Basis.IDENTITY,.29)
-		for j in range(3):
-			k.tube(Vector3(s*(1.19+.206*j),-.52,-1.4),Vector3(s*(1.19+.206*j),-.52,-2.48),.096,BLACK,8)
-		k.tube(Vector3(s*1.05,-.67,-2.2),Vector3(s*1.05,-.67,-4.79),.118,BLACK,8,.073)
-		k.tube(Vector3(s*1.05,-.67,-4.56),Vector3(s*1.05,-.67,-4.91),.107,STEEL,8)
 		k.extrude([Vector3(s*.23,.29,6.22),Vector3(s*.38,.35,7.84),Vector3(s*1.32,1.77,8.51),Vector3(s*1.21,1.73,8.08)],Vector3(s*.095,-.070,0),STEEL)
 		k.extrude([Vector3(s*.19,.37,6.56),Vector3(s*.32,.42,7.77),Vector3(s*2.73,.56,8.51),Vector3(s*2.67,.52,8.09)],Vector3(0,.074,0),ARMOUR)
 		for station in 2:
@@ -111,6 +108,8 @@ func build(texture: Texture2D) -> void:
 	Details.assemble(k)
 	hull = k.install(self,metal,"Kestrel")
 	hull.layers = 2
+	add_child(payload)
+	payload.create(metal)
 
 func _blade(i: int, s: int) -> Kit:
 	var k := Kit.new()

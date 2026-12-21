@@ -14,9 +14,10 @@ const SURVIVAL := 3
 const CINEMA := 4
 const ATTRACT := 5
 const SCHOOL := 6
+const LAB := 7
 const School = preload("res://scripts/aerobatic_school.gd")
 var school: School
-const MODES := ["자유 비행","비행 훈련","전투 출격","생존 비행","시네마틱","격납고","기동 훈련"]
+const MODES := ["자유 비행","비행 훈련","전투 출격","생존 비행","시네마틱","격납고","기동 훈련","손상 비행"]
 const DAY_TIMES := [6.85,10.22,13.13,16.31,17.66,21.65]
 const TIME_SPEED := [0.,.0025,.012,.055]
 var world: Planet
@@ -68,7 +69,7 @@ func begin(selected: int, at := 0, override_height := -1.) -> void:
 	c.clear()
 	f=Flight.new()
 	var altitude := 110. if mode in [FREE,CINEMA,COMBAT,SURVIVAL] else 0.
-	if mode==SCHOOL:
+	if mode in [SCHOOL,LAB]:
 		altitude=620.
 	if override_height>=0:
 		altitude = override_height
@@ -79,7 +80,7 @@ func begin(selected: int, at := 0, override_height := -1.) -> void:
 	apply_assists()
 	hud=mode not in [CINEMA,ATTRACT]
 	active=true
-	hour=[16.31,9.12,15.31,16.65,17.02,16.7,16.71][mode]
+	hour=[16.31,9.12,15.31,16.65,17.02,16.7,16.71,9.57][mode]
 	weather_mode=profile.options.storm
 	storm=0.0
 	time=0.
@@ -104,7 +105,7 @@ func begin(selected: int, at := 0, override_height := -1.) -> void:
 	if mode!=ATTRACT:
 		profile.data.sorties+=1
 	battle=null
-	if mode in [FREE,COMBAT,SURVIVAL,CINEMA]:
+	if mode in [FREE,COMBAT,SURVIVAL,CINEMA,LAB]:
 		battle=Battle.new()
 		battle.init(self,mode==COMBAT)
 	worm=null
@@ -118,7 +119,9 @@ func begin(selected: int, at := 0, override_height := -1.) -> void:
 		school=School.new()
 		school.begin(self)
 	if mode==FREE:
-		notify("%s 전진   %s · %s 기울이기   %s 상승   %s 조작법"%[key("forward"),key("bank_l"),key("bank_r"),key("up"),key("help")],7.)
+		notify("%s · %s 이동   %s · %s 롤   %s 상승   %s 진단   %s 조작법"%[key("left"),key("right"),key("bank_l"),key("bank_r"),key("up"),key("status"),key("help")],7.)
+	if mode==LAB:
+		notify("%s 손상 설정    %s 물리 계측    %s 다시 시작"%[key("status"),key("debug"),key("retry")],5.)
 
 func key(label: String) -> String:
 	return profile.key_label(label)
@@ -160,7 +163,7 @@ func act(action: String) -> void:
 		"retry":
 			if school:
 				school.retry(self)
-		"cycle","lock","flare":
+		"cycle","lock","flare","shield":
 			if battle!=null:
 				battle.act(action,self)
 		"wings","partial":
@@ -198,7 +201,7 @@ func act(action: String) -> void:
 			show_nav=true
 			notify("항법 목표   "+Planet.NAMES[nav])
 		"hour":
-			if mode in [CINEMA,FREE]:
+			if mode in [CINEMA,FREE,LAB]:
 				var next_time: float = DAY_TIMES[0]
 				for t in DAY_TIMES:
 					if t>hour+.08:
@@ -207,11 +210,11 @@ func act(action: String) -> void:
 				hour=next_time
 				notify("현지 시각   "+time_string())
 		"weather":
-			if mode in [CINEMA,FREE]:
+			if mode in [CINEMA,FREE,LAB]:
 				weather_mode=1 if weather_mode==2 or storm>.75 else 2
 				notify("맑음" if weather_mode==1 else "모래폭풍 접근")
 		"worm":
-			if worm!=null and mode in [CINEMA,FREE]:
+			if worm!=null and mode in [CINEMA,FREE,LAB]:
 				worm.wake(self,Vector3.INF,true)
 
 func time_string() -> String:
@@ -246,8 +249,10 @@ func warning_text() -> String:
 			var p := f.pos+f.vel*(.52+.54*i)
 			if p.y-world.ground(p)<7.2:
 				return "전방 지형 주의"
+	if f.wings.authority<.97 or f.parts[Flight.Part.ENGINE]<.86:
+		return f.status()+"   ·   "+key("status")+" 기체 진단"
 	if f.health<24:
-		return "기체 손상  ·  출력 제한"
+		return "동체 심각 손상  ·  기지로 복귀"
 	if storm>.71:
 		return "모래폭풍  ·  시계 불량"
 	return ""
@@ -263,22 +268,61 @@ func wing_label() -> String:
 		return "활공"
 	return "전개"
 
+func on_pad() -> bool:
+	if not battle or f.dead or finished or not f.on_ground or f.gear<.96 or f.vel.length()>=1.1:
+		return false
+	var site:=world.closest_site(f.pos)
+	var at:=world.site_pos(site)
+	return Vector2(at.x-f.pos.x,at.z-f.pos.z).length()<=Planet.PAD_RADIUS and absf(f.pos.y-at.y)<3.2
+
+func can_service() -> bool:
+	return on_pad() and repair>=1.5
+
+func service(action:String, idx:=-1, kind:=-1) -> bool:
+	if not can_service(): return false
+	match action:
+		"all":
+			f.repair()
+			battle.replenish()
+			battle.rack.reset_bay()
+			battle.capacity_delay=0.
+		"repair":
+			if idx<0 or idx>19: return false
+			if idx<8:
+				f.wings.blades[idx].repair()
+				f.weigh()
+			else:
+				f.damage_part(idx-8,-1.)
+				if idx-8==Flight.Part.BAY: battle.rack.reset_bay()
+		"supply":
+			battle.replenish()
+			f.charge=1.
+			f.heat=0.
+		"loadout":
+			if not battle.rack.fit(idx,kind,f): return false
+			battle.sync_weapons()
+		"ammo":
+			battle.rack.gun_type=1-battle.rack.gun_type
+		"save":
+			profile.loadout=battle.rack.mounted.duplicate()
+			profile.ammunition=battle.rack.gun_type
+			return profile.write()
+		_:return false
+	return true
+
 func _ground(dt: float) -> void:
 	if not f.on_ground:
 		ground_timer=0.
 		repair=0.
 		return
 	ground_timer+=dt
-	var site := world.closest_site(f.pos)
-	var center := world.site_pos(site)
-	if f.pos.distance_to(center)<=Planet.PAD_RADIUS and f.speed<1.1:
+	if on_pad():
 		repair+=dt
-		if repair>1.5:
-			f.health=minf(100.,f.health+dt*19.)
-			if repair-dt<=1.5 and f.touchdown_count>0:
-				notify(Planet.NAMES[site]+"  ·  착륙 확인  /  기체 정비 중",3.)
-				if f.pos.distance_to(center)<8. and f.gear>.93:
-					profile.data.precise_landings+=1
+		if repair>=1.5 and repair-dt<1.5:
+			var site:=world.closest_site(f.pos)
+			notify(Planet.NAMES[site]+"   ·   "+key("service")+"  정비 및 무장 구성",4.)
+			if f.touchdown_count>0 and f.pos.distance_to(world.site_pos(site))<8.:
+				profile.data.precise_landings+=1
 	else:
 		repair=0.
 	if f.last_impact>0.:
@@ -294,7 +338,7 @@ func tick(dt: float) -> void:
 	var wanted_storm := 0.
 	if mode==SURVIVAL:
 		wanted_storm=course.target_storm(self)
-	if mode in [FREE,CINEMA]:
+	if mode in [FREE,CINEMA,LAB]:
 		if weather_mode==2:
 			wanted_storm=1.
 		elif weather_mode==0:

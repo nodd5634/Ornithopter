@@ -3,16 +3,25 @@ extends RefCounted
 ## Fictional air encounter. Position and timers only; no rendering dependencies.
 const Flight = preload("res://scripts/flight.gd")
 const Planet = preload("res://scripts/planet.gd")
-const GUN := 0
-const ROCKET := 1
-const HUNTER := 2
-const LANCE := 3
-const ENEMY_BOLT := 4
-const ENEMY_TRACK := 5
-const NAMES := ["기관포","직사 미사일","유도 미사일","레이저"]
-const SHORT := ["K-22","R-6","N-4","LUX"]
-const COOLDOWN := [.077, .49,1.38,.083]
-const PAYLOAD := [750,26,14,0]
+const Rack=preload("res://scripts/rack.gd")
+const Field=preload("res://scripts/field.gd")
+const GUN=Rack.GUN
+const ROCKET=Rack.ROCKET
+const HUNTER=Rack.HUNTER
+const LANCE=Rack.LANCE
+const BOMB=Rack.BOMB
+const SHELL=Rack.SHELL
+const ENEMY_BOLT:=7
+const ENEMY_TRACK:=8
+const NAMES=Rack.NAMES
+const SHORT=Rack.SHORT
+const COOLDOWN=Rack.RELOAD
+const PAYLOAD=Rack.PAYLOAD
+var rack:=Rack.new()
+var field:=Field.new()
+var auxiliary:=HUNTER
+var last_socket:=Transform3D.IDENTITY
+var last_slot:=-1
 const TARGETS := ["비행체","방어탑","지휘기"]
 const MAX_WAVES := 3
 
@@ -77,7 +86,7 @@ var hit_cross := 0.
 var wave := 0
 var next_wave := -1.
 var destroyed := 0
-var fired := [0,0,0,0]
+var fired := [0,0,0,0,0,0]
 var hits := 0
 var defended := 0
 var evaded := 0
@@ -85,7 +94,7 @@ var enemy_fired := 0
 var kills_this_wave := 0
 var total_this_wave := 0
 var snap := 0.
-var reload := [0.,0.,0.,0.]
+var reload := [0.,0.,0.,0.,0.,0.]
 var sequence := 0
 var id_count := 0
 var dirty := false
@@ -108,22 +117,34 @@ func init(session, is_combat: bool) -> void:
 	assisted=session.profile.options.assist_aim
 	rng.seed=573621
 	combat=is_combat
+	rack.restore(session.profile.loadout,f)
+	rack.gun_type=session.profile.ammunition
+	sync_weapons()
 	if combat:
 		spawn_wave(session)
 
+func sync_weapons() -> void:
+	weapon=GUN if GUN in rack.mounted else (LANCE if LANCE in rack.mounted else -1)
+	var choices:=rack.candidates(weapon)
+	if auxiliary not in choices:
+		auxiliary=-1 if choices.is_empty() else choices.front()
+
 func arm_name(index: int) -> String:
-	return NAMES[index]
+	if index<0: return ""
+	return NAMES[index]+(" · 중탄" if index==GUN and rack.gun_type==1 else "")
 
 func weapon_name() -> String:
 	return arm_name(weapon)
 
 func secondary() -> int:
-	return HUNTER if weapon!=HUNTER else ROCKET
+	return auxiliary
 
 func secondary_name() -> String:
-	return "%s  %02d"%[NAMES[secondary()],ammo[secondary()]]
+	if auxiliary<0: return ""
+	return "%s  %s"%[NAMES[auxiliary],("%d%%"%roundi(energy) if auxiliary==LANCE else "%02d"%ammo[auxiliary])]
 
 func ammo_string() -> String:
+	if weapon<0: return ""
 	return "%d%%"%roundi(energy) if weapon==LANCE else str(ammo[weapon])
 
 func add_contact(pos: Vector3, airborne: bool, ace:=false) -> Contact:
@@ -212,10 +233,15 @@ func _select_best() -> void:
 
 func act(action: String,session) -> void:
 	match action:
+		"shield":
+			field.toggle()
+			session.notify("실드 자동 방어 요청" if field.latched else "실드 요청 해제",1.6)
 		"cycle":
-			weapon=(weapon+1)%4
+			var available:=rack.candidates(weapon)
+			if available.is_empty(): return
+			auxiliary=available[(available.find(auxiliary)+1)%available.size()]
 			session.emit("select",f.pos)
-			session.notify("주 무장   "+weapon_name(),1.45)
+			session.notify("보조 무장   "+arm_name(auxiliary),1.45)
 		"lock":
 			if targets.is_empty():
 				session.notify("탐지 범위 내 표적 없음",1.45)
@@ -229,12 +255,15 @@ func act(action: String,session) -> void:
 			session.emit("ping",f.pos)
 			session.notify("표적  %02d   ·   %s"%[focus.id,contact_label(focus)],1.36)
 		"flare":
+			if not rack.supplied(6,f):
+				session.notify("방어대 사용 불가",1.4)
+				return
 			if flare_heat<=0 and flares>0:
 				flares-=1
 				flare_heat=1.2
 				flare_time=2.65
 				dirty=true
-				session.emit("flare",f.pos+f.axes.z*3.,f.vel)
+				session.emit("flare",rack.world_socket(6,f).origin,f.vel)
 				session.notify("플레어 방출",1.4)
 			elif flares<=0:
 				session.notify("플레어 소진",1.44)
@@ -285,8 +314,14 @@ func _solve(kind: int, origin: Vector3) -> Vector3:
 		direction=(best.pos+best.vel*minf(lead,1.77)-origin).normalized()
 	return direction
 
-func _fire(kind: int,session) -> void:
-	if reload[kind]>0. or f.on_ground and f.span<.04:
+func _fire(kind:int,session,opened:=-1) -> void:
+	if kind<0 or kind>=reload.size() or reload[kind]>0. or (f.on_ground and f.span<.04):
+		return
+	var slot:=opened if opened>=0 else rack.locate(kind,f)
+	if slot<0 or rack.mounted[slot]!=kind or not rack.supplied(slot,f):
+		if notice<=0. and kind in rack.mounted:
+			session.notify("발사 불가  ·  장치 손상",1.5)
+			notice=1.6
 		return
 	if kind==LANCE and (energy<2.45 or capacity_delay>0.):
 		if notice<=0.:
@@ -303,41 +338,59 @@ func _fire(kind: int,session) -> void:
 			session.notify("표적을 기수 앞에 유지해 추적하세요",1.42)
 			notice=1.7
 		return
-	muzzle_side=-muzzle_side
-	var origin := f.pos+f.axes*Vector3(muzzle_side*(1.08 if kind==GUN else 1.48),-.52,-4.92 if kind==GUN else -2.87)
-	var dir := _solve(kind,origin)
-	if origin.y<world.ground(origin)+.12:
-		origin.y=world.ground(origin)+.23
-	reload[kind]=COOLDOWN[kind]
-	if kind!=LANCE:
-		ammo[kind]-=1
+	if Rack.internal(slot):
+		if opened<0:
+			var before:=rack.bay
+			if rack.request(slot,f) and rack.bay!=before:
+				session.emit("bay_open",f.pos)
+			elif f.height<2. and notice<=0.:
+				session.notify("무장실 개방을 위해 이륙하세요",1.5)
+				notice=1.7
+			return
+		if rack.aperture<.99 or rack.bay!=Rack.Bay.READY: return
+	var socket:=rack.world_socket(slot,f)
+	var origin:=socket.origin
+	if origin.y<world.ground(origin)+.12: return
+	var dir:=-socket.basis.z
+	if kind!=BOMB:
+		dir=_solve(kind,origin)
+	muzzle_side=signf(rack.mount(slot).x)
+	last_socket=socket
+	last_slot=slot
+	rack.launch(slot)
+	reload[kind]=COOLDOWN[kind]/maxf(.25,f.parts[Rack.PARTS[slot]])
+	if kind!=LANCE: ammo[kind]-=1
 	fired[kind]+=1
 	dirty=true
 	has_fired=true
 	last_shot=time
 	flash=.07
-	force_recoil(kind)
+	force_recoil(kind,dir,origin)
+	var damage:float=Rack.DAMAGE[kind]
 	match kind:
 		GUN:
 			dir=(dir+f.axes.x*rng.randf_range(-.0017,.0017)+f.axes.y*rng.randf_range(-.002,.002)).normalized()
-			_spawn(kind,origin,dir*915.,11.,1.66,null)
-			session.emit("gun",origin,dir)
+			var heavy:=rack.gun_type==1
+			if heavy: reload[kind]*=1.42
+			_spawn(kind,origin,dir*(720. if heavy else 915.),damage*(1.55 if heavy else 1.),1.66,null)
 		ROCKET,HUNTER:
-			var duration := 5.5 if kind==ROCKET else 8.0
-			_spawn(kind,origin,dir*(365. if kind==ROCKET else 253.),84. if kind==ROCKET else 106.,duration,focus if kind==HUNTER else null)
-			session.emit("launch" if kind==ROCKET else "hunter",origin,dir)
+			_spawn(kind,origin,dir*(365. if kind==ROCKET else 253.),damage,5.5 if kind==ROCKET else 8.,focus if kind==HUNTER else null)
 		LANCE:
 			energy=maxf(0.,energy-2.45)
-			if energy<2.45:
-				capacity_delay=1.31
+			if energy<2.45: capacity_delay=1.31
 			beam_start=origin
 			beam_end=_ray(origin,dir,session)
 			beam_time=.101
-			session.emit("laser",origin,dir)
+		BOMB,SHELL:
+			var launch:=f.vel+dir*(4.2 if kind==BOMB else 232.)
+			_spawn(kind,origin,launch,damage,38. if kind==BOMB else 8.,null)
+	session.emit(Rack.CUES[kind],origin,dir)
 
-func force_recoil(kind: int) -> void:
-	f.vel-=f.forward*[.062,.53,.35,.026][kind]
-	f.omega.x+=float([.003,.024,.015,.001][kind])
+func force_recoil(kind:int,dir:Vector3,origin:Vector3) -> void:
+	var impulse:Vector3=-dir*[355.,840.,580.,95.,79.,750.][kind]
+	f.vel+=impulse/f.mass
+	var angular:Vector3=(origin-f.pos-f.axes*f.center).cross(impulse)
+	f.omega+=(f.axes.transposed()*angular)/f.inertia*Flight.SIGN_AXES
 
 func _spawn(kind: int, pos: Vector3, vel: Vector3, damage: float, ttl: float, target: Contact) -> Round:
 	var r := Round.new()
@@ -351,7 +404,7 @@ func _spawn(kind: int, pos: Vector3, vel: Vector3, damage: float, ttl: float, ta
 	r.ttl=ttl
 	r.target=target
 	r.hostile=kind>=ENEMY_BOLT
-	r.size=1.85 if kind in [HUNTER,ENEMY_TRACK,ROCKET] else .3
+	r.size=1.85 if kind in [HUNTER,ENEMY_TRACK,ROCKET,BOMB,SHELL] else .3
 	rounds.append(r)
 	return r
 
@@ -377,7 +430,7 @@ func _ray(p: Vector3, dir: Vector3, session) -> Vector3:
 			session.emit("spark",q,dir,.51)
 			return q
 	if victim:
-		_hit(victim,9.6,session)
+		_hit(victim,Rack.DAMAGE[LANCE],session)
 		session.emit("spark",end,dir,.6)
 	elif wall is Vector3:
 		session.emit("spark",end,dir,.68)
@@ -404,22 +457,56 @@ func _hit(e: Contact, damage: float, session) -> void:
 			lock_progress=0.
 		targets.erase(e)
 
-func strike_player(damage: float, cause: String,session) -> void:
-	var remaining := damage
-	if shield:
-		var attenuate := minf(energy/1.47,remaining)
-		energy-=attenuate*1.47
+func strike_player(damage:float, cause:String, session, relative:=450., kind:=ENEMY_BOLT, point:=Vector3.INF) -> void:
+	var remaining:=damage
+	var hit_pos:=point if point.is_finite() else f.pos+f.forward*3.
+	var local:=f.axes.transposed()*(hit_pos-f.pos)
+	if field.intercepts(relative,kind):
+		var cost:=1.47/maxf(.1,field.stability)
+		var attenuate:=minf(energy/cost,remaining)
+		energy-=attenuate*cost
 		remaining-=attenuate
 		defended+=1
-		shield_ping=.22
-		session.emit("absorb",f.pos)
+		shield_ping=.35
+		field.impact=(local/Vector3(5.8,3.6,8.8)).normalized()
+		session.emit("absorb",hit_pos)
 		if energy<.1:
-			energy=0
+			energy=0.
 			capacity_delay=2.1
 			shield=false
+			field.overload()
 	if remaining>.005:
+		var side:=4 if local.x>0. else 0
+		if absf(local.x)>1.72:
+			var idx:=side+(2 if local.z>0. else 0)+(1 if local.y<.5 else 0)
+			var part:=0 if kind==ENEMY_BOLT else (1 if local.y>0. else 2)
+			f.damage_wing(idx,remaining*.029,part)
+			if part!=0: f.damage_wing(idx,remaining*.014)
+		else:
+			var part:=Flight.Part.FRAME
+			if local.z< -1.8:
+				part=Flight.Part.CABIN if local.y>.05 else Flight.Part.GUN
+			elif local.z>1.55:
+				part=Flight.Part.ENGINE if local.y>.0 else Flight.Part.PROP
+			elif local.y< -.6:
+				part=Flight.Part.GEAR if absf(local.x)>.68 else Flight.Part.BAY
+			elif absf(local.x)>1.:
+				part=Flight.Part.RIGHT if side>0 else Flight.Part.LEFT
+			else:
+				part=Flight.Part.SHIELD if local.y>.53 else (Flight.Part.POWER if local.z>.0 else Flight.Part.FCC)
+			f.damage_part(part,remaining*.011,cause)
 		f.hurt(remaining,cause)
-		session.emit("hit",f.pos,f.vel,remaining)
+		session.emit("hit",hit_pos,f.vel,remaining)
+
+func _splash(at:Vector3,kind:int,damage:float,session) -> void:
+	var radius:=34. if kind==BOMB else 19.
+	for e in targets.duplicate():
+		var distance:=at.distance_to(e.pos)
+		if distance<radius+e.r and clear_path(at+Vector3.UP*1.2,e.pos):
+			_hit(e,damage*(1.-smoothstep(e.r,radius+e.r,distance)),session)
+	var own:=at.distance_to(f.pos)
+	if own<radius:
+		strike_player(damage*.46*(1.-own/radius),"폭발 충격",session,16.,kind,at)
 
 func _projectiles(dt: float,session) -> void:
 	locked_inbound=false
@@ -442,6 +529,7 @@ func _projectiles(dt: float,session) -> void:
 				r.vel=r.vel.normalized().lerp(dir,1.-exp(-dt*2.44)).normalized()*175.
 				if distance<1400:
 					locked_inbound=true
+		if r.kind in [BOMB,SHELL]: r.vel.y-=Flight.WEIGHT_G*dt
 		r.pos+=r.vel*dt
 		var spent := r.elapsed>=r.ttl
 		var impact := false
@@ -452,8 +540,10 @@ func _projectiles(dt: float,session) -> void:
 			impact=true
 		elif r.hostile and not r.confused:
 			var closest := Geometry3D.get_closest_point_to_segment(f.pos,r.previous,r.pos)
-			if closest.distance_to(f.pos)<(7.1 if shield else 3.22)+r.size:
-				strike_player(r.damage,"적 유도탄" if r.kind==ENEMY_TRACK else "적 포화",session)
+			var relative:=(r.vel-f.vel).length()
+			var field_hit:=field.intercepts(relative,r.kind)
+			if closest.distance_to(f.pos)<(7.1 if field_hit else 3.22)+r.size:
+				strike_player(r.damage,"적 유도탄" if r.kind==ENEMY_TRACK else "적 포화",session,relative,r.kind,closest)
 				impact=true
 		elif not r.hostile:
 			for e in targets:
@@ -461,16 +551,17 @@ func _projectiles(dt: float,session) -> void:
 					continue
 				var nearest := Geometry3D.get_closest_point_to_segment(e.pos,r.previous,r.pos)
 				if nearest.distance_to(e.pos)<e.r+r.size:
-					_hit(e,r.damage,session)
+					if r.kind not in [BOMB,SHELL]: _hit(e,r.damage,session)
 					impact=true
 					break
 		if impact or spent:
+			if impact and r.kind in [BOMB,SHELL]: _splash(r.pos,r.kind,r.damage,session)
 			if r.size>1:
 				session.emit("blast",r.pos,r.vel*.04,.81 if impact else .41)
 			elif impact:
 				session.emit("spark",r.pos,r.vel.normalized(),.54)
 			rounds.remove_at(i)
-		elif r.size>1:
+		elif r.size>1 and r.kind!=BOMB:
 			r.trail-=dt
 			if r.trail<=0:
 				session.emit("trail",r.pos,r.vel,.55)
@@ -552,16 +643,25 @@ func tick(session, dt: float) -> void:
 	capacity_delay=maxf(0.,capacity_delay-dt)
 	for j in reload.size():
 		reload[j]=maxf(0.,reload[j]-dt)
-	var shielding: bool = session.c.shield and energy>.02 and capacity_delay<=0
-	if shielding!=shield:
-		session.emit("shield_on" if shielding else "shield_off",f.pos)
-	shield=shielding
+	var prior:=field.state
+	field.step(dt,session.c.shield,f.airspeed,energy,capacity_delay,f.parts[Flight.Part.SHIELD]*f.parts[Flight.Part.POWER])
+	if field.active!=shield: session.emit("shield_on" if field.active else "shield_off",f.pos)
+	if field.state==Field.State.HIGH_SPEED and field.state!=prior:
+		session.notify("대기속도 한계  ·  실드 자동 차단",2.)
+	shield=field.active
 	if shield:
-		energy=maxf(0.,energy-dt*10.6)
+		energy=maxf(0.,energy-dt*9.6/maxf(.18,field.stability))
 		if energy<=.03:
 			capacity_delay=1.88
+			shield=false
+			field.overload()
 	elif time-last_shot>.38 or weapon!=LANCE:
-		energy=minf(100.,energy+dt*(15.3 if f.health>31. else 9.7))
+		energy=minf(100.,energy+dt*15.3*f.parts[Flight.Part.POWER]*(.5+.5*f.parts[Flight.Part.SHIELD]))
+	var previous:=rack.bay
+	var ready:=rack.tick(dt,f)
+	if ready>=0: _fire(rack.mounted[ready],session,ready)
+	if rack.bay==Rack.Bay.CLOSING and previous!=rack.bay:
+		session.emit("bay_close",f.pos)
 	if combat:
 		_track_targets(dt,session)
 		_ai(dt,session)
@@ -570,15 +670,12 @@ func tick(session, dt: float) -> void:
 	if session.c.secondary:
 		_fire(secondary(),session)
 	_projectiles(dt,session)
-	if session.repair>2.35 and not session.c.primary and not session.c.secondary and dirty:
-		replenish()
-		session.notify("무장 보급 완료")
 	if combat and targets.is_empty():
 		if next_wave<0.:
 			next_wave=4.31 if wave<MAX_WAVES else 1.56
 			if wave<MAX_WAVES:
 				session.notify("구역 확보  ·  다음 편대 접근 중",3.7)
-				f.health=minf(100.,f.health+22.)
+				f.damage_part(Flight.Part.FRAME,-.22)
 				flares=mini(8,flares+3)
 				ammo[HUNTER]=mini(14,ammo[HUNTER]+5)
 				ammo[ROCKET]=mini(26,ammo[ROCKET]+6)

@@ -64,7 +64,6 @@ static func assemble(k: Kit) -> void:
 			k.tube(Vector3(s*(.328-j*.025),.58,6.02+j*.20),Vector3(s*(.328-j*.025),.58,6.086+j*.20),.099,BRASS,8)
 		Hardware.shoulders(k,s)
 		_engine(k,s)
-		_weapons(k,s)
 		_nose(k,s)
 		_tail(k,s)
 	k.coat(.62,.47)
@@ -111,21 +110,6 @@ static func _engine(k: Kit, s: int) -> void:
 	k.tube(Vector3(s*1.42,.297,2.39),Vector3(s*1.345,.276,3.72),.054,BRASS,8)
 	for j in range(9):
 		k.box(Vector3(s*1.386,.063,2.5+.123*j),Vector3(.138,.371,.067),SATIN,Basis(Vector3.RIGHT,.4))
-
-static func _weapons(k: Kit, s: int) -> void:
-	k.coat(.68,.42)
-	k.box(Vector3(s*1.31,-.47,-1.62),Vector3(1.074,.28,.85),BASALT,Basis.IDENTITY,.112)
-	for i in 3:
-		var center := Vector3(s*(1.19+.206*i),-.52,-2.49)
-		k.tube(center,center+Vector3.FORWARD*.147,.098,SHELL,10,.037)
-		k.lamp(2.1)
-		k.tube(center+Vector3.FORWARD*.149,center+Vector3.FORWARD*.18,.033,FLAME,8,.02)
-		k.coat(.65,.41)
-	for i in range(5):
-		k.box(Vector3(s*1.852,-.51,-1.44+.293*i),Vector3(.086,.273,.105),RUST if i==1 else SATIN,Basis(Vector3.RIGHT,.24))
-	for j in 4:
-		k.tube(Vector3(s*1.05,-.67,-3.7-j*.24),Vector3(s*1.05,-.67,-3.76-j*.24),.136,BLUE_STEEL,10)
-	k.tube(Vector3(s*1.05,-.67,-4.91),Vector3(s*1.05,-.67,-4.952),.076,INK,10)
 
 static func _nose(k: Kit, s: int) -> void:
 	k.coat(.57,.436)

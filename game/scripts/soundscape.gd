@@ -135,7 +135,7 @@ func render(s: Session,cam: Rig,delta: float,paused: bool,menu: bool) -> void:
 	filter.cutoff_hz=lerpf(17200.,1580.,cabin_blend)
 	var listener:=lerpf(1.,.52,cabin_blend)
 	var play_gain:=.0 if paused or f.dead else (.213 if menu else 1.)
-	var power: float=o.engine*.01*play_gain*listener
+	var power: float=o.engine*.01*play_gain*listener*float(f.engine_running)
 	var ambience: float=o.ambience*.01*play_gain*listener
 	var music: float=o.music*.01*(.59 if menu else (.24 if s.mode==Session.CINEMA else 0.))
 	var rate:=f.freq
@@ -144,8 +144,8 @@ func render(s: Session,cam: Rig,delta: float,paused: bool,menu: bool) -> void:
 	var flutter:=absf(f.drive.differential)*.22+absf(f.drive.vane[0]-f.drive.vane[2])*.046
 	var pulse:=.91+.085*cos(f.drive.phase[0]*2.)+.038*cos(f.drive.phase[3]*2.)
 	var rumble: float=s.worm.rumble if s.worm else 0.
-	_blend("rotor",power*(.18+.35*f.engine+load*.102),.68+f.engine*.74+speed*.086+load*.093,k)
-	_blend("wings",power*pulse*minf(.735,.032*f.span+.69*air_force+flutter),rate*.25+flutter*.31,k)
+	_blend("rotor",power*(.18+.35*f.engine+load*.102),.67+f.engine*.74+speed*.086+load*.093+.17*float(f.overdrive)-.13*f.wings.vibration,k)
+	_blend("wings",power*pulse*minf(.735,.032*f.span+.69*air_force+flutter),rate*.071+flutter*.33,k)
 	_blend("wind",ambience*(.096+.44*speed+.095*altitude+.23*load),.73+.368*speed+.147*altitude+.19*load,k)
 	_blend("storm",ambience*.81*s.storm,.76+.32*s.storm,k)
 	_blend("cabin",cabin_blend*.284*play_gain*o.engine*.01,.97+.063*f.engine,k)
