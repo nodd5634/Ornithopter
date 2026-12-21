@@ -1,51 +1,59 @@
-# PROJECT ORNITHOPTER 1.1
+# PROJECT ORNITHOPTER
 
-Windows 64비트용 한국어 비행 시뮬레이터입니다. S–08 케스트럴에는 동체 양쪽에 앞·뒤 두 구동축이 있고, 한 축마다 위아래 날개가 한 쌍씩 달려 있습니다.
+**v0.12.0 · Windows x64 프리릴리스**
 
-[실제 비행 영상](artifacts/paired/Ornithopter-1.1.mp4) · [기동 훈련 전체 영상](artifacts/paired/Training-1.1.mp4) · [화면 모음](artifacts/paired/screens/)
+사막 행성을 비행하는 오프라인 한국어 싱글플레이 시뮬레이터입니다. S–08 케스트럴은 좌우 앞뒤에 위아래 한 쌍씩 총 8개의 날개가 있습니다.
 
-## 실행
+[Windows용 다운로드](https://github.com/nodd5634/Ornithopter/releases/download/v0.12.0/PROJECT_ORNITHOPTER_Windows.zip) · [전체 조작표](docs/실행안내.txt) · [검증 결과](TEST_REPORT.md) · [알려진 문제](KNOWN_ISSUES.md) · [참고 자료](REFERENCES.md)
 
-[실행 폴더](dist/Ornithopter/)에서 [Ornithopter.exe](dist/Ornithopter/Ornithopter.exe)를 더블클릭하세요. [Windows 압축본](dist/PROJECT_ORNITHOPTER_Windows.zip)을 받았다면 먼저 전체를 압축 해제하세요. 같은 폴더의 `Ornithopter.pck`가 필요합니다. 엔진 설치나 온라인 로그인은 필요 없습니다.
+![손상된 기체의 날개별 힘과 제어 할당](https://github.com/nodd5634/Ornithopter/releases/download/v0.12.0/physics.png)
 
-- **03 기동 훈련**을 고르면 지상고 620 m에서 비행 중인 상태로 시작합니다. S자 회피 → 롤 → 상승 루프 → 반루프와 반롤 순서입니다. F4로 현재 단계에 다시 진입할 수 있습니다.
-- **02 비행 훈련**에서 정지 비행과 이착륙부터 익힐 수 있습니다. 첫 이륙은 Space만 누르세요.
-- **01 자유 비행**에서 V로 시점을 바꾸고 F2로 계기를 숨기면 날개의 움직임을 가까이 볼 수 있습니다. 자유 관찰에서 마우스로 기체 주위를 돌고 휠로 거리를 조절하세요.
+## 첫 비행
 
-## 조작
+1. Windows ZIP 전체를 풀고 `Ornithopter/Ornithopter.exe`를 실행하세요. `Ornithopter.pck`와 `flight.cfg`는 실행 파일 옆에 둡니다. 엔진 설치나 계정은 필요 없습니다.
+2. **02 비행 훈련**에서 Space로 이륙하세요. 12단계 동안 호버, 측면 이동과 기울인 가속, 급강하, 재전개와 착륙을 연습합니다. 03 기동 훈련에는 S자 회피, 롤, 루프, 방향 반전이 있습니다.
+3. **01 자유 비행**에서 M으로 지도를 열고 기지를 선택한 뒤 Space를 누르면 착륙장에서 시작할 수 있습니다. 직접 착륙할 때는 Z로 감속하고 G로 기어를 내린 뒤 Ctrl로 내려오세요.
+4. 착륙장 중앙 28 m 안에서 기어를 내리고 1.5초간 정지하면 **Enter**로 정비합니다. 장착 위치는 ↑↓, 장비 변경은 ←→, 탈착은 Del, 저장은 Enter입니다. R로 전체 수리 및 보급, Tab으로 개별 수리 화면을 엽니다. 기체를 드래그하거나 휠로 확대하세요.
+5. **07 손상 비행**에서 부위와 손상 정도를 정하고 Space로 출발하세요. 날개는 1·2·3으로 익면·관절·모터를 고릅니다. F4로 초기화합니다.
 
-| 동작 | 기본 입력 |
+![정비 격납고](https://github.com/nodd5634/Ornithopter/releases/download/v0.12.0/hangar.png)
+
+## 기본 조작
+
+| 동작 | 키 |
 |---|---|
-| 전진, 감속 후 제한된 후진 | W, S |
-| 좌우로 기울여 선회 | A, D |
-| 기수 조정, 좌우 선회 | 마우스, Q와 E |
-| 상승, 하강 | Space, Ctrl |
-| 가속, 에어 브레이크 | Shift + W, Z |
-| 연속 롤 | Shift + A 또는 D |
-| 기수를 계속 들거나 내리기 | Shift + Space 또는 Ctrl |
-| 접기와 재전개, 부분 전개 | F, B |
-| 착륙 장치, 호버 보조, 수동 비행 | G, H, M |
-| 시점, HUD, 운항 지도 | V, F2, Tab |
-| 조작법과 키 재배치, 일시 정지 | F1, Esc |
+| 전후 · 좌우 · 상승과 하강 | W/S · A/D · Space/Ctrl |
+| 요와 피치 · 롤 | 마우스 또는 방향키 · Q/E |
+| 최대 출력 · 제동 | Shift · Z |
+| 제한을 풀고 롤 · 루프 | C + Q/E · 약 320 km/h에서 W + Shift + C + ↑ |
+| 접기와 재전개 · 부분 전개 · 착륙 장치 | F · P · G |
+| 호버 · 자세 안정화 · 수동 비행 | H · B · I |
+| 실드 요청 · 플레어 | J · X |
+| 주 무장 · 보조 무장 · 보조 전환 · 표적 선택 | 좌클릭 · 우클릭 · R · T |
+| 시점 · HUD 숨기기 · 조작 설정 | V · F2 · F1 |
+| 진단 · 지도 · 정지 | Tab · M · Esc |
+| 물리 계측 · 프레임 정보 | F6 · F3 |
 
-**상승 루프**는 W로 시속 250 km 이상 가속한 다음 W + Shift + Space를 유지합니다. 높은 곳에서 시작하세요. 반대편 수평선이 보일 때 Space를 놓고 Shift + A 또는 D로 반 바퀴 굴리면 방향을 바꿀 수 있습니다.
+실드 요청은 토글입니다. 기본 상대 대기속도 108 m/s를 넘으면 차단되고 84 m/s 미만으로 감속하면 다시 켜집니다. 임계값은 실행 폴더의 `flight.cfg`에 있습니다. 무장실은 발사 요청 후 열립니다. 지상과 지상고 2 m 미만에서는 내부 무장이 잠깁니다. 실드와 레이저는 축전기를 공유합니다.
 
-속도가 붙은 뒤 W를 놓으면 활공합니다. 호버 보조는 저속에서 수평 이동을 감속합니다. 빠르게 멈추려면 Z를 유지하세요. 고도 보조가 켜져 있어도 뒤집힌 기체는 고도를 잃습니다. 낮게 선회할 때 날개 끝과 지면 사이의 여유를 확인하세요.
+F6 계측에서 1~8로 날개를 선택합니다. 자유·손상·시네마틱에서는 −로 손상, Del로 파괴, F7로 엔진 제한, F8로 복구 및 재보급, F9로 손상 시나리오, Home으로 위치 초기화, PgUp/PgDn으로 고도를 바꿉니다. O는 날씨, K는 시간입니다.
 
-설정 → 비행 보조에서 최대 경사각을 35°~80°로 조절할 수 있습니다. 기본값은 68°입니다. **곡예 조합**을 끄면 Shift + 상승·하강으로 빠르게 수직 이동합니다. 기동 훈련에서는 해당 훈련에 필요한 보조와 곡예 조합을 임시로 사용합니다. 기존 기본 키 배치만 자동 갱신합니다. 사용자가 바꾼 키는 F1에서 확인하세요.
+## 개발 및 재현
 
-[전체 조작과 게임패드](docs/실행안내.txt) · [변경 기록](CHANGELOG.md) · [검증 결과](TEST_REPORT.md) · [알려진 한계](KNOWN_ISSUES.md)
-
-## 개발 환경
-
-Godot 4.6.3 Standard에서 `game/project.godot`을 엽니다. [구조 문서](ARCHITECTURE.md)에 좌표계, 비행 제어와 날개 구동의 관계를 기록했습니다. 엔진과 글꼴의 라이선스는 [licenses](licenses/)에 있습니다.
-
-PowerShell에서 아래 명령으로 프로젝트를 실행할 수 있습니다. 별도 설치한 경우 첫 줄을 해당 Godot 실행 파일 경로로 바꾸세요.
+Godot 4.6.3 stable Forward+와 일치하는 Windows 내보내기 템플릿이 필요합니다. 프로젝트는 `game/project.godot`입니다. 자작 지형 및 음원은 저장소에 포함합니다. PowerShell 7에서 엔진 경로를 지정해 실행할 수 있습니다.
 
 ```powershell
-$godot = (Resolve-Path .tools/godot/Godot_v4.6.3-stable_win64_console.exe).Path
-& $godot --path game
-& $godot --headless --path game --script res://tests/aerobatics.gd
-& $godot --headless --path game --script res://tests/drivetrain.gd
-& $godot --headless --path game --script res://tests/school.gd
+$gd = (Get-Command godot).Source
+& $gd --headless --editor --path game --import
+& $gd --path game
+./tools/verify.ps1 -Godot $gd
+New-Item -ItemType Directory -Force .work/r3/build/Ornithopter
+& $gd --headless --path game --export-release "Windows Desktop" "$PWD/.work/r3/build/Ornithopter/Ornithopter.exe"
+./tools/package_windows.ps1
+./tools/check_windows.ps1
+./tools/measure_windows.ps1
 ```
+
+검증 과정 중 3D 창을 사용하는 항목에는 Vulkan GPU가 필요합니다. 개인 기록과 키 설정은 Godot 사용자 데이터 폴더의 `pilot.cfg`에 저장됩니다. 기존 사용자 지정 키를 우선합니다. 키가 다르면 F1에서 확인하세요.
+
+이전 비행 빌드 [flight-1.1](https://github.com/nodd5634/Ornithopter/releases/tag/flight-1.1)의 버전 표기를 보존했습니다. 이 개발판부터 프리릴리스용 0.x 버전 체계를 사용합니다. 엔진과 글꼴 라이선스는 [licenses](licenses/)에 있습니다. 게임 코드와 자작 에셋의 별도 공개 이용 허가 조건은 지정되지 않았습니다.
