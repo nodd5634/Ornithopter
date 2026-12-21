@@ -27,6 +27,8 @@ var simulated := false
 var practice := false
 var virtual_axes := PackedFloat32Array([0,0,0,0,0,0])
 var pointer_time := 0.0
+var sticks:=Vector3.ZERO
+var bank_input:=0.
 
 func init(config: Profile, cam: Rig) -> void:
 	profile=config
@@ -40,6 +42,8 @@ func update_devices() -> void:
 func reset() -> void:
 	remaining=Vector2.ZERO
 	held.clear()
+	sticks=Vector3.ZERO
+	bank_input=0.
 	pointer_time=0
 	rig.augment=false
 
@@ -140,21 +144,27 @@ func sample(c: Command, dt: float) -> void:
 	if remaining.length_squared()<.0000006:
 		remaining=Vector2.ZERO
 	var gain: float = profile.options.pad_sensitivity*.01
-	c.drive=clampf(digital("forward","reverse")-left.y,-1,1)
-	c.strafe=digital("right","left")
-	c.climb=clampf(digital("up","down")+triggers,-1,1)
+	var demand:=Vector3(digital("right","left"),digital("up","down"),digital("forward","reverse"))
+	for i in 3:
+		var duration:=.094 if absf(demand[i])>absf(sticks[i]) else .062
+		sticks[i]=move_toward(sticks[i],demand[i],dt/duration)
+	var bank_demand:=digital("bank_r","bank_l")
+	bank_input=move_toward(bank_input,bank_demand,dt*(14. if bank_demand==0. else 10.5))
+	c.drive=clampf(sticks.z-left.y,-1,1)
+	c.strafe=sticks.x
+	c.climb=clampf(sticks.y+triggers,-1,1)
 	c.yaw=clampf(digital("yaw_r","yaw_l")+right.x*gain+turn.x/(dt*1.27),-1,1)
 	c.pitch=clampf(digital("pitch_u","pitch_d")+right.y*gain*(1. if profile.options.pad_invert else -1.)-turn.y/(dt*1.07),-1,1)
 	pointer_time = maxf(0.,pointer_time-dt)
 	c.steady = pointer_time>0 or pressed("zoom")
-	c.bank=clampf(digital("bank_r","bank_l")+left.x,-1.,1.)
+	c.bank=clampf(smoothstep(0.,1.,absf(bank_input))*signf(bank_input)+left.x,-1.,1.)
 	c.boost=pressed("boost")
-	c.acro=c.boost and (profile.options.acro or practice)
-	# Hold boost as a second layer for sustained body-axis manoeuvres. The lift
-	# command is consumed here so a loop never gets a simultaneous climb assist.
-	if c.acro and absf(c.climb)>.035:
-		c.pitch=clampf(c.pitch+c.climb,-1.,1.)
-		c.climb=0.
+	c.acro=pressed("free_roll") and (profile.options.acro or practice)
+	# Legacy pad mapping is isolated from the keyboard's six independent axes.
+	if held.has("boost/pad") and profile.options.acro:
+		c.acro=true
+		c.pitch=clampf(c.pitch+triggers,-1.,1.)
+		c.climb=sticks.y
 	c.brake=pressed("brake")
 	c.primary=pressed("primary")
 	c.secondary=pressed("secondary")

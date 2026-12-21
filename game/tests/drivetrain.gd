@@ -60,6 +60,8 @@ func _initialize() -> void:
 				d.phase[1]=fposmod(d.phase[0]+2.51,TAU)
 				d.phase[2]=d.phase[0]
 				d.phase[3]=d.phase[1]
+				for jx in 8:
+					d.blade_phase[jx]=d.phase[jx>>1]
 				d.stroke=.389
 				var poses:Array[Transform3D]=[]
 				for idx in 8:

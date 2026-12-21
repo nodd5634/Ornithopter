@@ -125,6 +125,10 @@ func key(label: String) -> String:
 
 func apply_assists() -> void:
 	f.bank_limit=deg_to_rad(profile.options.bank_limit)
+	f.aid_roll=profile.options.roll_restore
+	f.aid_speed=profile.options.speed_trim
+	f.input_rate=profile.options.max_rate*.01
+	f.wings.compensation=profile.options.compensation*.01
 	f.aid_level=profile.options.level
 	f.aid_damp=profile.options.stability
 	f.aid_height=profile.options.altitude
@@ -132,6 +136,8 @@ func apply_assists() -> void:
 	f.set_manual(profile.options.manual)
 	if mode in [TRAINING,SCHOOL]:
 		f.aid_level=true
+		f.aid_roll=true
+		f.input_rate=1.
 		f.aid_damp=true
 		f.aid_height=true
 		f.aid_hover=mode!=SCHOOL
@@ -171,6 +177,13 @@ func act(action: String) -> void:
 				f.gear_target=not f.gear_target
 				notify("착륙 장치 내림" if f.gear_target else "착륙 장치 올림",1.5)
 				emit("gear",f.pos)
+		"motor":
+			if f.on_ground:
+				f.engine_running=not f.engine_running
+				notify("엔진 시동" if f.engine_running else "엔진 정지")
+		"stable":
+			f.aid_damp=not f.aid_damp
+			notify("자세 안정화 켬" if f.aid_damp else "자세 안정화 끔")
 		"hover":
 			f.toggle_hover()
 			notify("호버 보조 켜짐" if f.aid_hover else "호버 보조 꺼짐  ·  관성 비행")

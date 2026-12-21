@@ -6,11 +6,116 @@ const Command = preload("res://scripts/command.gd")
 const Planet = preload("res://scripts/planet.gd")
 const MASS := 5820.0
 const WEIGHT_G := 10.9
-const INERTIA := Vector3(51800,68500,30200)
+const INERTIA := Vector3(36200,50700,19600)
 const BELLY := 1.14
 const STRUT := 1.17
 const CEILING := 5800.0
 const WingDrive = preload("res://scripts/wing_drive.gd")
+const WingBank = preload("res://scripts/wing_bank.gd")
+const SIGN_AXES:=Vector3(1.,-1.,-1.)
+const PART_NAMES:=["엔진","추진계","전력망","동체","조종석","착륙 장치","기관포","무장실","좌측 파일런","우측 파일런","실드 발생기","비행 컴퓨터"]
+enum Part {ENGINE, PROP, POWER, FRAME, CABIN, GEAR, GUN, BAY, LEFT, RIGHT, SHIELD, FCC}
+var parts:=PackedFloat32Array([1.,1.,1.,1.,1.,1.,1.,1.,1.,1.,1.,1.])
+var wings:=WingBank.new()
+var orientation:=Quaternion.IDENTITY
+var mass:=MASS
+var inertia:=INERTIA
+var center:=Vector3.ZERO
+var parasitic:=1.
+var input_rate:=1.
+var aid_roll:=true
+var aid_speed:=true
+var power_limit:=1.
+var charge:=1.
+var heat:=0.
+var overdrive:=false
+var power_lock:=false
+var deployment_load:=0.
+var target_rate:=Vector3.ZERO
+var hull_drag:=Vector3.ZERO
+var engine_thrust:=Vector3.ZERO
+var total_force:=Vector3.ZERO
+var total_torque:=Vector3.ZERO
+var actuator_budget:=1.
+var strafe_trim:=0.
+var broken_count:=0
+var equipment_mass:=0.
+var equipment_moment:=Vector3.ZERO
+var equipment_inertia:=Vector3.ZERO
+var engine_running:=true
+
+func set_payload(kg:float, first:Vector3, second:Vector3, drag:float) -> void:
+	equipment_mass=kg
+	equipment_moment=first
+	equipment_inertia=second
+	parasitic=1.+drag
+	weigh()
+
+func weigh() -> void:
+	mass=MASS+equipment_mass
+	var sum:=equipment_moment
+	inertia=INERTIA+equipment_inertia
+	broken_count=0
+	for b in wings.blades:
+		if b.broken:
+			broken_count+=1
+			mass-=b.mass
+			var r:=b.mount+Vector3(4.2*WingDrive.side(b.id>>1),0.,0.)
+			sum-=r*b.mass
+			inertia-=(Vector3.ONE*r.length_squared()-r*r)*b.mass
+	center=sum/mass
+	inertia-=(Vector3.ONE*center.length_squared()-center*center)*mass
+
+func damage_part(index:int, amount:float, cause:="부품 손상") -> void:
+	if index<0 or index>=parts.size() or dead:
+		return
+	parts[index]=clampf(parts[index]-amount,0.,1.)
+	if index==Part.FRAME:
+		health=parts[index]*100.
+	if amount>0.:
+		damage_flash=maxf(damage_flash,.43)
+		last_cause=cause+" · "+PART_NAMES[index]
+	if parts[index]<=0. and index in [Part.FRAME,Part.CABIN]:
+		health=0.
+		dead=true
+
+func damage_wing(index:int,amount:float,part:=0) -> void:
+	wings.damage(index,amount,part)
+	weigh()
+	if amount>0.:
+		last_cause=WingBank.NAMES[index]+" 날개 손상"
+		damage_flash=.81
+
+func repair() -> void:
+	if dead:
+		return
+	for b in wings.blades:
+		b.repair()
+	parts.fill(1.)
+	health=100.
+	charge=1.
+	heat=0.
+	weigh()
+
+func status() -> String:
+	if dead:
+		return "추락"
+	if on_ground:
+		return "지상 대기"
+	if span<.8:
+		return "전개 필요"
+	if wings.authority<.015 or actuator_budget<.01:
+		return "통제 불능"
+	if wings.trim_lift<.05*mass*WEIGHT_G:
+		return "회전 제어 상실"
+	if wings.max_lift<mass*WEIGHT_G:
+		return "비상 강하 · 양력 부족"
+	if wings.trim_lift<mass*WEIGHT_G:
+		return "호버 불가 · 편하중"
+	if wings.authority<.98 or parts[Part.ENGINE]<.98 or wings.vibration>.3:
+		return "제한 비행"
+	return "정상 비행"
+
 var drive := WingDrive.new()
 var throttle := 0.
 var aoa := 0.
@@ -72,8 +177,7 @@ func start(world: Planet, at: Vector3, altitude := 0.0, heading := 0.0) -> void:
 	surface_height = world.surface(pos)
 	pos.y = surface_height + BELLY + STRUT + altitude
 	yaw = heading
-	axes = Basis(Vector3.UP,-yaw)
-	forward = -axes.z
+	orient(Basis(Vector3.UP,-yaw))
 	hold_y = pos.y
 	on_ground = altitude < .01
 	height = altitude
@@ -83,7 +187,7 @@ func start(world: Planet, at: Vector3, altitude := 0.0, heading := 0.0) -> void:
 		gear = 0
 		engine = .52
 		collective = 1.0
-		freq = 4.3
+		freq = 14.4
 		pos.y -= STRUT
 		hold_y = pos.y
 
@@ -111,6 +215,7 @@ func hurt(amount: float, cause: String) -> void:
 	if dead or amount <= 0.0:
 		return
 	health = maxf(0.0,health-amount)
+	parts[Part.FRAME]=health*.01
 	damage_flash = minf(1.0,.34+amount*.025)
 	last_cause = cause
 	if health <= 0.0:
@@ -118,6 +223,7 @@ func hurt(amount: float, cause: String) -> void:
 
 func orient(frame: Basis) -> void:
 	axes=frame.orthonormalized()
+	orientation=axes.get_rotation_quaternion().normalized()
 	forward=-axes.z
 	pitch=asin(clampf(forward.y,-1.,1.))
 	# Euler angles are for instruments and limited-angle assists only. Body
@@ -129,22 +235,24 @@ func orient(frame: Basis) -> void:
 func flat_side_speed() -> float:
 	return vel.dot(Vector3(cos(yaw),0.,sin(yaw)))
 
-func _attitude(dt: float, c: Command, storm: float, integrity: float, air: Vector3) -> void:
+func _attitude(dt: float, c: Command, storm: float, integrity: float, air: Vector3) -> Vector3:
 	var rel := axes.transposed()*air
 	var approaching := maxf(0.,-rel.z)
 	var fast := smoothstep(12.,112.,approaching)
 	var extension := smoothstep(.04,.99,span)
-	var stabilised := aid_damp and not manual
-	var level := aid_level and not manual
+	var stabilised := aid_damp and not manual and parts[Part.FCC]>.22
+	var level := aid_level and not manual and parts[Part.FCC]>.31
 	var body_control := manual or (c.acro and (absf(c.bank)>.01 or absf(c.pitch)>.01)) or not level
-	var precision := c.strafe*(1.-smoothstep(12.,62.,airspeed))
-	var roll_cmd := clampf(c.bank+precision*.59,-1.,1.)
+	var roll_cmd:=c.bank
 	var turn_speed := lerpf(1.53,.275,fast)
 	var roll_rate := lerpf(3.48,2.77,smoothstep(30.,196.,airspeed))
 	# Limit pitch rate by the normal acceleration the current airspeed can
 	# sustain. The wing generates more positive than negative normal load.
 	var pull_limit := (40.5 if c.pitch>=0. else 16.8)-signf(c.pitch)*WEIGHT_G*axes.y.y
 	var pitch_rate := clampf(pull_limit/maxf(17.,airspeed),.095,1.54)
+	roll_rate*=input_rate
+	pitch_rate*=input_rate
+	turn_speed*=input_rate
 	var command := Vector3(c.pitch*pitch_rate,c.yaw*turn_speed,roll_cmd*roll_rate)
 	var trim := 0.
 	var upright := clampf(axes.y.y,0.,1.)
@@ -159,7 +267,7 @@ func _attitude(dt: float, c: Command, storm: float, integrity: float, air: Vecto
 		# The aerobatic layer deliberately retains the pilot's full authority.
 		var clearance := asin(clampf((height+.22)/16.,0.,1.))
 		trim=clampf(trim,-clearance,clearance)
-		var roll_error := wrapf(trim-bank,-PI,PI)
+		var roll_error := wrapf(trim-bank,-PI,PI) if aid_roll or absf(roll_cmd)>.01 else 0.
 		if absf(roll_error)>2.94 and absf(omega.z)>.14:
 			roll_error=signf(omega.z)*absf(roll_error)
 		command.z=clampf(roll_error*4.52,-roll_rate,roll_rate)
@@ -181,28 +289,38 @@ func _attitude(dt: float, c: Command, storm: float, integrity: float, air: Vecto
 	elif absf(roll_cmd)<.01 and c.acro and not manual and level:
 		# No auto-roll when a held loop passes the vertical.
 		command.z=0.
-	var available := (.95-.24*fast)*integrity
+	var available := (.95-.24*fast)*(.51+.49*parts[Part.FCC])
 	var limit := Vector3(7.4,7.7,18.4)*available
 	var gain := Vector3(8.25,8.25,10.8) if stabilised else Vector3(4.1,3.3,5.52)
 	var requested_acc := (command-omega)*gain
 	var demanded := (requested_acc/limit).clamp(Vector3.ONE*-1.,Vector3.ONE)
-	var supplied := drive.mix_controls(dt,demanded)
-	# Rudder and tail retain modest dynamic-pressure authority during a dive.
-	var tail := smoothstep(3.,115.,airspeed)
-	var moments := supplied*limit*extension
-	moments+=demanded*Vector3(2.12,1.28,1.62)*tail*(1.-extension)
-	moments-=omega*(.125+1.32*(1.-extension))
-	var turbulence := (.0018+.31*storm+(1.-integrity)*.13)*(.6+.4*upright)
-	moments+=Vector3(sin(elapsed*4.1),sin(elapsed*6.32),cos(elapsed*5.81))*turbulence
+	var request := drive.mix_controls(dt,demanded)
+	target_rate=command
+	# Mixer positions request a moment. Only the forces actually delivered at
+	# each hinge and aerodynamic forces can change the attitude.
+	return request*limit*extension*SIGN_AXES*inertia
+
+func _integrate(dt:float, storm:float, requested:Vector3, air:Vector3) -> void:
+	var spin:=omega*SIGN_AXES
+	var gyro:=spin.cross(inertia*spin)
+	var passive:=.125+1.32*(1.-span)+.37*(1.-wings.authority)
+	var turbulence:=(.0018+.31*storm+wings.vibration*.29)*(.6+.4*maxf(axes.y.y,0.))
+	var tail:=smoothstep(3.,115.,airspeed)*(1.-smoothstep(.04,.99,span))
+	var rudder:=drive.torque*Vector3(2.12,1.28,1.62)*tail*SIGN_AXES*inertia*parts[Part.FCC]
+	var buffet:=Vector3(sin(elapsed*4.1),-sin(elapsed*6.32),-cos(elapsed*5.81))*turbulence
+	total_torque=wings.moment+rudder+(buffet-spin*passive)*inertia
+	total_torque+=(-center).cross(axes.transposed()*(engine_thrust+hull_drag))
 	if on_ground:
 		omega=Vector3.ZERO
 		orient(Basis(Vector3.UP,-yaw))
 		return
-	omega+=moments*dt
-	omega=omega.clamp(Vector3(-2.,-2.,-3.86),Vector3(2.,2.,3.86))
-	var spin := Vector3(omega.x,-omega.y,-omega.z)
+	spin+=(total_torque-gyro)/inertia*dt
+	# Quadratic angular drag at extreme rates, including uncommanded tumbles.
+	spin/=1.+dt*.028*spin.length_squared()
+	omega=spin*SIGN_AXES
 	if spin.length_squared()>1e-12:
-		orient(axes*Basis(spin.normalized(),spin.length()*dt))
+		orientation=(orientation*Quaternion(spin.normalized(),spin.length()*dt)).normalized()
+		orient(Basis(orientation))
 
 func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	if dead:
@@ -217,27 +335,35 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	else:
 		folded_time = 0
 	var old_gear := gear
-	gear = move_toward(gear,1.0 if gear_target else 0.0,dt*1.16)
+	gear = move_toward(gear,1.0 if gear_target else 0.0,dt*1.16*parts[Part.GEAR])
 	if on_ground:
 		pos.y += (gear-old_gear)*STRUT
 	var extension := smoothstep(.03,.99,span)
-	var integrity := .53+.47*minf(health/69.0,1.0)
+	if heat>=1. or charge<=.015:
+		power_lock=true
+	elif heat<.64 and charge>.22:
+		power_lock=false
+	overdrive=c.boost and not power_lock and engine_running and power_limit>.01
+	var integrity:=minf(power_limit,parts[Part.ENGINE])*sqrt(parts[Part.POWER])*float(engine_running)
+	actuator_budget=integrity*(1. if overdrive else .82)
+	heat=clampf(heat+dt*(.013 if overdrive else -.032),0.,1.05)
+	charge=clampf(charge+dt*((-.0065-.017*wings.loading) if overdrive else .012*parts[Part.POWER]),0.,1.)
 	wind = world.wind(pos,elapsed,storm)
 	var air := vel-wind
 	airspeed = air.length()
 	drive.transition(dt,forward.dot(air),airspeed,c.drive,c.brake,span)
-	_attitude(dt,c,storm,integrity,air)
+	var moment_order:=_attitude(dt,c,storm,integrity,air)
 	var local_air := axes.transposed()*air
 	var flat_v := Vector3(vel.x,0.0,vel.z)
 	var ground_speed := flat_v.length()
-	var angular := absf(c.bank)>.014 or absf(c.strafe)>.014
+	var angular := absf(c.bank)>.014
 	var acrobatics := c.acro and (angular or absf(c.pitch)>.01)
-	var altitude_hold := (aid_height or c.brake) and not manual and not acrobatics and axes.y.y>.27
+	var altitude_hold := (aid_height or c.brake) and not manual and not acrobatics and axes.y.y>.27 and parts[Part.FCC]>.27
 	var hover := (aid_hover and not manual) or c.brake
 	var slow := 1.0-smoothstep(12,120,ground_speed)
 	var air_density := clampf(1.-(pos.y-150.)*.000079,.60,1.)
 	var ground_effect := 1.+.16*(1.-smoothstep(.15,13.,height))*slow
-	var no_input := absf(c.drive)<.015 and not angular and absf(c.pitch)<.015
+	var no_input := absf(c.strafe)<.015 and absf(c.drive)<.015 and not angular and absf(c.pitch)<.015
 	var brake := c.brake or (hover and ground_speed<31. and no_input and axes.y.y>.75 and absf(omega.z)<.55)
 	var brake_request := clampf(ground_speed*.095,0.,1.) if brake else 0.
 	brake_load = lerpf(brake_load,brake_request,1.-exp(-dt*6.))
@@ -249,30 +375,31 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	if reversing:
 		requested*=.45*(1.-smoothstep(6.,19.,-along))
 	throttle=move_toward(throttle,requested,dt*(3.25 if absf(requested)>absf(throttle) else 4.85))
-	var max_acc := (37.5 if c.boost else 21.2)*integrity
+	var max_acc := (37.5 if overdrive else 21.2)*integrity*parts[Part.PROP]
 	var power_split := 1.-.67*smoothstep(.1,.97,absf(c.pitch))*float(acrobatics)
 	var drive_force := forward*throttle*max_acc*(.115+.885*extension)*power_split
-	var resistance := Vector3(.0044,.0036,.00068)
+	var resistance := Vector3(.0044,.0036,.00057)*parasitic
 	resistance *= (.44+.56*extension+.42*gear)*air_density
 	var drag := -(axes*(local_air*local_air.abs()*resistance))
 	drag -= air*(.018+.013*extension)
 	var lateral_drag := .10+smoothstep(27.,123.,airspeed)*.64
 	drag -= axes.x * local_air.x*extension*lateral_drag
+	var braking:=Vector3.ZERO
 	if brake and not on_ground:
 		# A symmetric drag brake acts against the flight path. Hover trim
 		# compensates for modest wind, but cannot cancel a sandstorm.
 		var max_decel := (27. if c.brake else 11.8)*integrity
 		var correction := Vector3(drag.x,0.,drag.z).limit_length(2.3)*slow
-		drag-=(flat_v*(1.67 if c.brake else .94)+correction).limit_length(max_decel)*extension
+		braking-=(flat_v*(1.67 if c.brake else .94)+correction).limit_length(max_decel)*extension
 	elif reversing and along>0.:
-		drag-=forward*minf(along*.29,13.)*extension
+		braking-=forward*minf(along*.29,13.)*extension
 	var speed_lift := clampf(along,0.,235.)
 	aoa=atan2(-local_air.y,maxf(9.,along))*smoothstep(2.,14.,along)
 	var loading := speed_lift*speed_lift*air_density
 	var stall := smoothstep(.32,.79,absf(aoa))
 	var aero := loading*clampf(.00077+aoa*.0038,-.00128,.00212)*(1.-stall*.84)
 	aero=clampf(aero,-WEIGHT_G*2.1,WEIGHT_G*4.1)
-	var desired_az := c.climb*(33. if c.boost else 21.5)
+	var desired_az := c.climb*(33. if overdrive else 21.5)
 	var vertical_control := absf(c.climb)>.015
 	var voluntary_dive := absf(pitch)>.135 and (absf(c.drive)>.05 or airspeed>39.)
 	if not vertical_control and active_vertical and altitude_hold:
@@ -282,10 +409,11 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	if vertical_control or voluntary_dive or on_ground or span<.83 or previous_span<.83 or not altitude_hold:
 		hold_y=pos.y
 	if vertical_control:
-		var rate := c.climb*(51. if c.boost else 35.)
+		var rate := c.climb*(51. if overdrive else 35.)
 		if rate<0 and gear_target and altitude_hold and not c.boost:
 			rate=maxf(rate,-sqrt(10.24+26.*maxf(0.,height-4.)))
-		desired_az=clampf((rate-vel.y)*2.35,-23.,desired_az if c.climb>0 else 18.)
+		var v_up:=vel.dot(axes.y)
+		desired_az=clampf((rate-v_up)*2.35,-23.,desired_az if c.climb>0 else 18.)
 		if vel.y< -3.2 and c.climb<0 and gear_target and altitude_hold and not c.boost:
 			var required := (vel.y*vel.y-10.24)/(2.*maxf(.2,height-1.))
 			if required>12.6:
@@ -303,13 +431,13 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	var wing_normal := lift_axis
 	if speed_lift>3.:
 		wing_normal=lift_axis.slide(air.normalized()).normalized()
-	var max_lift := 45.*integrity*ground_effect*sqrt(air_density)
+	var max_lift := 45.*actuator_budget*ground_effect*sqrt(air_density)
 	var available := max_lift*extension*smoothstep(.46,.91,span)
 	var glide_lift := 0.
 	var beat_lift := 0.
 	var need := WEIGHT_G+desired_az
-	if altitude_hold and not voluntary_dive:
-		need -= drag.y+drive_force.y
+	if altitude_hold and not voluntary_dive and (not vertical_control or axes.y.y>.97):
+		need -= drag.y+drive_force.y+braking.y
 		glide_lift=clampf(need/maxf(.25,wing_normal.y),0.,maxf(0.,aero))*extension
 		beat_lift=clampf((need-glide_lift*wing_normal.y)/maxf(.27,lift_axis.y),0.,available)
 	else:
@@ -331,6 +459,7 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 		beat_lift=0.
 		glide_lift=0.
 		drive_force=Vector3.ZERO
+		braking=Vector3.ZERO
 		drag=-flat_v*2.9
 	var lift_acc := glide_lift+beat_lift
 	lift_fraction=lift_acc/WEIGHT_G
@@ -340,10 +469,45 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	# Induced drag costs energy in a hard pull. Frontal area grows when the
 	# wing packs open, producing a bounded deployment brake along the wind.
 	drag-=air.normalized()*pow(absf(lift_fraction),2.)*.37*smoothstep(10.,62.,speed_lift)
-	if span>previous_span and not on_ground:
-		drag-=air.limit_length(145.)*minf(1.,airspeed*.006)*.32*extension
-	var force := ((drive_force+drag+normal_force).limit_length(WEIGHT_G*5.75)+Vector3.DOWN*WEIGHT_G)*MASS
-	accel=force/MASS
+	var deploy:=smoothstep(60.,180.,airspeed) if span>previous_span else 0.
+	deployment_load=maxf(deployment_load-3.*dt,deploy*extension)
+	if deploy>0. and span>.52 and span<.98:
+		for b in wings.blades:
+			var excess:=airspeed-lerpf(119.,192.,b.quality)
+			if excess>0.:
+				b.damage(excess*dt*.008,1)
+	# Restricted local sideways force comes from inclining the stroke plane.
+	# A bank adds a second component along the same world direction.
+	var lateral:=c.strafe*(7.6 if overdrive else 5.2)
+	if aid_speed and not manual:
+		lateral*=1.-smoothstep(13.,28.,signf(lateral)*local_air.x)
+	strafe_trim=move_toward(strafe_trim,lateral,dt*23.)
+	var sidestep:=axes.x*strafe_trim*extension*integrity
+	var spin:=omega*SIGN_AXES
+	var fcc:=parts[Part.FCC]
+	var energy:=sqrt(air_density)*actuator_budget
+	var max_y:=maxf(0.,max_lift*extension*smoothstep(.28,.91,span)) + minf(31.,loading*.0012)*extension
+	var limits:=Vector3(10.*energy*extension,max_y,(49. if overdrive else 34.)*energy*extension)
+	var neg:=(5.7*energy+minf(22.,loading*.005))*extension
+	wings.prepare(drive,span,airspeed,local_air,spin,center,limits*MASS,neg*MASS,air_density,deploy)
+	if wings.losses!=broken_count:
+		weigh()
+	var effective:=wings.mean_area
+	hull_drag=drag*MASS*(.56+.44*effective)
+	engine_thrust=drive_force*MASS*(.115/maxf(.115,.115+.885*extension))
+	var demand:=(drive_force*MASS-engine_thrust)+(normal_force+sidestep+braking)*MASS
+	if not manual:
+		demand+=(normal_force+braking)*(mass-MASS)*fcc*wings.compensation
+	var body_force:=axes.transposed()*demand
+	var anti_gyro:=spin.cross(inertia*spin)
+	var feed_forward:=center.cross(axes.transposed()*(engine_thrust+hull_drag))
+	moment_order+=fcc*(anti_gyro+feed_forward*wings.compensation)
+	wings.allocate(body_force+wings.total_drag,moment_order,drive)
+	total_force=engine_thrust+hull_drag+axes*wings.delivered
+	accel=total_force/mass+Vector3.DOWN*WEIGHT_G
+	collective*=wings.authority
+	lift_fraction=wings.sum_lift.y/(mass*WEIGHT_G)
+	_integrate(dt,storm,moment_order,air)
 	vel += accel*dt
 	vel = vel.limit_length(340)
 	var before := pos
@@ -359,19 +523,21 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	speed = vel.length()
 	g_load = (accel+Vector3.UP*WEIGHT_G).length()/WEIGHT_G
 	var power := .11+.53*absf(throttle)+.18*absf(c.climb)+.31*minf(collective,1.45)+.09*absf(omega.z)
-	if c.boost and (not no_input or vertical_control):
+	power+=.23*wings.loading+.12*absf(c.strafe)
+	if overdrive:
 		power=1.
 	engine=lerpf(engine,clampf(power,0.,1.)*integrity,1.-exp(-dt*4.))
-	var wanted_freq := clampf(2.07+1.77*sqrt(collective)+1.72*engine+absf(omega.y)*.49,0.,7.26)
+	var wanted_freq := clampf(5.1+6.5*sqrt(collective)+6.9*engine+absf(omega.y)*1.3+float(overdrive)*5.5,0.,30.)*integrity
 	var stroke := (.083+.239*minf(1.16,collective)+.141*absf(throttle)+.063*absf(omega.z))*(.68+.32*slow)
 	wanted_freq+=minf(1.,absf(omega.z)*.59)
 	if on_ground:
-		wanted_freq=1.12
+		wanted_freq=2.18*integrity
 		stroke=.038
 	elif gliding:
 		wanted_freq=.08+clampf(absf(throttle)*1.6+drive.limits*1.48,.0,2.35)
 		stroke=.004+wanted_freq*.028
 	drive.cycle_step(dt,wanted_freq,stroke,span,height+BELLY+gear*STRUT)
+	wings.sample(drive,wing_target,gliding)
 	freq=drive.average
 	phase=drive.phase[0]
 	amplitude=drive.stroke
@@ -383,10 +549,14 @@ func _wing_contact(world: Planet,dt: float) -> void:
 	if on_ground or dead or height>39.:
 		return
 	var low_side:=.0
+	var contact_idx:=-1
 	var low_point:=Vector3.ZERO
 	for ch in 4:
 		var root:=pos+axes*WingDrive.mount(ch)
 		for layer in [1.,-1.]:
+			var idx:=ch*2+int(layer<0.)
+			if wings.blades[idx].broken:
+				continue
 			var point:=pos+axes*drive.tip(ch,layer,span,airspeed)
 			var distance:=point.y-world.surface(point)-.15
 			var mid:=point.lerp(root,.43)
@@ -396,6 +566,7 @@ func _wing_contact(world: Planet,dt: float) -> void:
 				point=mid
 			if distance<tip_clearance:
 				tip_clearance=distance
+				contact_idx=idx
 				low_side=WingDrive.side(ch)
 				low_point=point
 	if tip_clearance>=.0 or strike_cooldown>0.:
@@ -408,6 +579,7 @@ func _wing_contact(world: Planet,dt: float) -> void:
 	last_strike=low_point
 	strike_count+=1
 	strike_cooldown=.52
+	damage_wing(contact_idx,minf(1.,.12+.032*severe))
 	hurt(minf(100.,4.5+severe+maxf(.0,-tip_clearance-.4)*1.7),"날개 지면 접촉")
 	vel*=.87
 	vel+=normal*minf(8.5,closing*.33+1.8)
@@ -436,7 +608,9 @@ func _contact(world: Planet, dt: float) -> void:
 		amount += maxf(0.0,speed_flat-(5+15*gear))*1.09
 		amount += maxf(0.0,absf(bank)+absf(pitch)-.52)*28.0
 		amount += maxf(0.0,.89-n.y)*95.0
-		amount += (1.0-gear)*12.0
+		amount += (1.0-gear*parts[Part.GEAR])*12.0
+		if amount>1.:
+			damage_part(Part.GEAR,minf(1.,amount*.016))
 		hurt(amount,"지면 충돌" if gear>.78 else "동체 착륙")
 		if amount>8:
 			vel *= .18

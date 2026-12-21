@@ -11,13 +11,14 @@ if (-not $Godot) {
     $Godot = Join-Path $Root ".tools/godot/Godot_v4.6.3-stable_win64_console.exe"
 }
 if (-not $Results) {
-    $Results = Join-Path $Root "artifacts/paired/checks"
+    $Results = Join-Path $Root "artifacts/flight2/checks"
 }
 New-Item -ItemType Directory -Path $Results -Force | Out-Null
 $Results = (Resolve-Path -LiteralPath $Results).Path
 if (-not (Test-Path -LiteralPath $Godot)) { throw "Supply Godot 4.6.3 with -Godot <absolute path>" }
 $Tests = @(
     @{Name="physics"},
+    @{Name="allocation"},
     @{Name="drivetrain"},
     @{Name="input"},
     @{Name="input"; Args=@("--read"); Out="input-restart"},

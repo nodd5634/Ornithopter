@@ -16,3 +16,9 @@ P2 검증 통과. 메인 메뉴와 설정, 재시작/종료, 성능 및 실제 �
 게임 구현 커밋은 `02d3552`이다. 이전 실행본 압축은 `artifacts/previous/Ornithopter-1.0.zip`에 보존했다. 1.1의 기본 실행 경로는 `dist/Ornithopter/Ornithopter.exe`다. 프로젝트 전용 검증 명령은 `tools/verify.ps1`과 `tools/check_windows.ps1`이다. 결과 파일은 `artifacts/paired/`에 둔다. [현재 시험 기록](TEST_REPORT.md)과 [적용 범위](KNOWN_ISSUES.md)를 함께 확인한다.
 
 1.1 릴리스에서 실제 602초 연속 비행을 완료했다. QHD 내부 렌더링과 120 FPS 제한으로 72,243프레임을 기록했다. 새로 압축을 해제한 실행본에서 11개 화면 검증도 통과했다. 실물 게임패드와 모니터의 QHD 네이티브 출력은 확인하지 못했다.
+
+## 차기 프리릴리스 · 8익 제어
+
+새 요구사항을 docs/MASTER.md에 보존했다. 1.1 원본 ZIP은 artifacts/previous/Ornithopter-1.1.zip에 복사했다. 기존 Godot 4.6.3 Forward+ 프로젝트와 Windows 템플릿, RTX 4060 Laptop, Python과 FFmpeg, Git 및 비공개 origin 접근을 확인했다. Blender, Unity, Unreal, gh는 PATH에서 발견되지 않았다. 절차적 메시와 재현 가능한 실행 검증을 유지한다.
+
+날개별 힘과 토크 할당, 쿼터니언 적분, 부품 상태와 손상 보상, 동체축 조작을 도입했다. 초기화 때 회전값이 북향으로 덮이던 문제를 수정했다. 물리 21, 할당 26, 기동 영역 80, 곡예 19, 학교 6, 구동축 13, 입력 77, 메뉴 16개 검증 통과. 자유 비행과 타이틀 렌더링 확인. 정비·무장·실드와 진단 화면은 후속 작업이다.

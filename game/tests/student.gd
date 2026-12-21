@@ -35,10 +35,10 @@ func decide(s:Session) -> Array:
 	if s.time<pause:
 		return []
 	var d:=s.school
-	var roll_key:=KEY_D if right else KEY_A
+	var roll_key:=KEY_E if right else KEY_Q
 	var vel:=s.f.vel.dot(s.f.forward)
 	if s.phase==0:
-		return [KEY_W,KEY_A] if d.part==0 else [KEY_W,KEY_D]
+		return [KEY_W,KEY_Q] if d.part==0 else [KEY_W,KEY_E]
 	if d.part==3:
 		return []
 	if d.part==0:
@@ -47,9 +47,9 @@ func decide(s:Session) -> Array:
 		if vel<(63. if s.phase==1 else 89.):
 			return [KEY_W]
 	if s.phase==1:
-		return [KEY_SHIFT,roll_key] if absf(rad_to_deg(d.accumulated))<316. else []
+		return [KEY_C,roll_key] if absf(rad_to_deg(d.accumulated))<316. else []
 	if s.phase==2:
-		return [KEY_W,KEY_SHIFT,KEY_SPACE] if rad_to_deg(d.accumulated)<332. else []
+		return [KEY_W,KEY_SHIFT,KEY_C,KEY_UP] if rad_to_deg(d.accumulated)<332. else []
 	if d.part==2 or rad_to_deg(d.accumulated)>165.:
-		return [KEY_SHIFT,roll_key] if absf(rad_to_deg(d.twist))<125. else []
-	return [KEY_W,KEY_SHIFT,KEY_SPACE]
+		return [KEY_C,roll_key] if absf(rad_to_deg(d.twist))<125. else []
+	return [KEY_W,KEY_SHIFT,KEY_C,KEY_UP]

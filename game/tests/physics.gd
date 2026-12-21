@@ -106,7 +106,7 @@ func _initialize() -> void:
 	c.clear()
 	c.strafe = -1
 	tick(2)
-	check(f.vel.x< -3.0 and f.vel.x> -11. and f.bank<-.17, "low speed banked translation", [f.vel,f.bank])
+	check(f.vel.x< -3.0 and f.vel.x> -11. and absf(f.bank)<.02, "level local translation", [f.vel,f.bank])
 	begin(90)
 	f.aid_hover=false
 	c.drive=1

@@ -228,6 +228,7 @@ func apply_options(display:=false) -> void:
 	landscape.env.tonemap_exposure=.96*o.brightness*.01
 	model.blur=o.blur*.01
 	cam.shake=o.shake*.01
+	cam.chase_strength=o.follow_roll*.0075
 	cam.inversion=-1. if o.invert else 1.
 	cam.selected_fov=float(o.fov)
 	hud.show_rate=o.display_fps

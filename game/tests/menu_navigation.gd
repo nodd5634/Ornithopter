@@ -61,6 +61,7 @@ func _check() -> void:
 	pad(JOY_BUTTON_RIGHT_SHOULDER)
 	key(KEY_DOWN)
 	key(KEY_DOWN)
+	key(KEY_DOWN)
 	key(KEY_LEFT)
 	check(menu.tab==1 and menu.pending_opts.bank_limit==67,"bank limit changes")
 	key(KEY_DOWN)

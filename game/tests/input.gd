@@ -82,16 +82,23 @@ func _initialize() -> void:
 	verify("pad sustained roll and pull",c.acro and c.bank>.4 and c.pitch>.7 and c.climb==0.)
 	u.reset()
 	u.virtual_axes.fill(0.)
-	for k in [KEY_W,KEY_SHIFT,KEY_D,KEY_SPACE]:
+	for k in [KEY_W,KEY_SHIFT,KEY_D,KEY_E,KEY_SPACE,KEY_UP,KEY_LEFT]:
 		e.physical_keycode=k
 		e.pressed=true
 		u.receive(e)
 	u.sample(c,dt)
-	verify("one-handed loop and roll",c.drive==1 and c.pitch==1 and c.bank==1 and c.acro and c.climb==0. and c.strafe==0.)
-	p.options.acro=false
+	verify("keyboard ramps",c.drive>0. and c.drive<.2 and c.bank>0. and c.bank<.12)
+	for i in 20:
+		u.sample(c,dt)
+	verify("independent six axes at max power",c.drive==1 and c.pitch==1 and c.bank==1 and c.boost and not c.acro and c.climb==1. and c.strafe==1. and c.yaw== -1.)
+	e.physical_keycode=KEY_C
+	u.receive(e)
 	u.sample(c,dt)
-	verify("opt out boost modifier",c.drive==1 and c.pitch==0 and c.bank==1 and not c.acro and c.climb==1.)
+	verify("optional unrestricted axes",c.acro and c.boost and c.climb==1. and c.strafe==1.)
 	u.reset()
+	u.sample(c,dt)
+	verify("clear all held and smoothed input",c.drive==0. and c.pitch==0. and c.bank==0. and not c.acro and c.climb==0. and c.strafe==0.)
+
 	var legacy:="user://test_s08_previous.cfg"
 	var old:=ConfigFile.new()
 	old.set_value("input","bank_l",KEY_LEFT)
@@ -104,9 +111,9 @@ func _initialize() -> void:
 	old.save(legacy)
 	var migrated:=Profile.new()
 	migrated.read(legacy)
-	verify("old defaults safely migrated",migrated.bindings.bank_r==KEY_D and migrated.bindings.left==KEY_LEFT and migrated.bindings.gear==KEY_F and migrated.data.distance==8235)
-	migrated.bind("left",KEY_A)
-	migrated.bind("right",KEY_D)
+	verify("old defaults safely migrated",migrated.bindings.bank_r==KEY_E and migrated.bindings.left==KEY_A and migrated.bindings.gear==KEY_F and migrated.data.distance==8235)
+	migrated.bind("bank_l",KEY_LEFT)
+	migrated.bind("bank_r",KEY_RIGHT)
 	migrated.write()
 	migrated=Profile.new()
 	migrated.read(legacy)

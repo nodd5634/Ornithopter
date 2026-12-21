@@ -1,13 +1,13 @@
 extends RefCounted
 
 const Profile = preload("res://scripts/profile.gd")
-const GROUPS := ["그래픽","비행 보조","입력 · 화면","음향"]
+const GROUPS := ["그래픽","비행 보조","입력 · 화면","음향 · 환경"]
 const TITLES := ["GRAPHICS","FLIGHT","CONTROLS","AUDIO"]
 const ROWS := [
 	["preset","resolution","fullscreen","scale","limit","vsync","brightness","fov","blur","shake"],
-	["manual","level","bank_limit","acro","hover","stability","altitude","assist_aim","day_speed","storm"],
-	["sensitivity","pad_sensitivity","invert","pad_invert","deadzone","hud_scale","hud_tint","motion_hud","subtitles","display_fps"],
-	["volume","engine","effects","ambience","alerts","music"]]
+	["manual","level","roll_restore","bank_limit","acro","hover","stability","altitude","speed_trim","compensation"],
+	["sensitivity","invert","max_rate","follow_roll","assist_aim","hud_scale","hud_tint","motion_hud","subtitles","display_fps"],
+	["volume","engine","effects","ambience","alerts","music","day_speed","storm"]]
 const OPTIONS := {
 	"preset":["그래픽 품질",1,"그림자, 지형 밀도, 입자 수와 안티앨리어싱을 함께 조절합니다."],
 	"resolution":["출력 해상도",1,"화면보다 큰 해상도는 내부에서 렌더링한 뒤 창 크기에 맞춰 축소합니다."],
@@ -19,9 +19,14 @@ const OPTIONS := {
 	"fov":["추적 시야각",1,"기본 수직 화각입니다. 속도가 빨라지면 시야가 넓어집니다."],
 	"blur":["날개 모션 블러",5,"날개가 빠르게 움직일 때의 잔상입니다. 0으로 설정하면 잔상이 사라집니다."],
 	"shake":["카메라 흔들림",5,"기류, 발사, 착륙과 피격 시의 카메라 진동을 조절합니다."],
-	"manual":["수동 비행",1,"네 가지 비행 보조를 모두 일시 해제합니다. 훈련에서는 기본 보조로 시작합니다."],
+	"manual":["수동 비행",1,"자세와 속도 보조를 모두 일시 해제합니다. 훈련에서는 기본 보조로 시작합니다."],
 	"bank_limit":["보조 기울기 한계",1,"좌우 기울이기를 길게 누르면 이 각도로 선회합니다. 곡예 조합과 수동 비행에서는 제한이 풀립니다."],
-	"acro":["곡예 조합",1,"가속 키와 기울이기를 함께 누르면 연속 롤, 가속 키와 상승 또는 하강을 누르면 기수를 계속 돌립니다. 끄면 가속 상승과 하강을 사용합니다."],
+	"acro":["곡예 회전 허용",1,"곡예 키를 누른 채 롤이나 피치를 입력하면 자세 제한이 풀립니다. 최대 출력과 독립적으로 사용할 수 있습니다."],
+	"roll_restore":["자동 롤 복원",1,"롤 입력을 놓으면 수평으로 돌아갑니다. 자동 수평 유지와 함께 작동합니다."],
+	"speed_trim":["자동 속도 보정",1,"측면 이동 시 속도가 높아지면 날개의 횡방향 추력을 줄입니다."],
+	"compensation":["편하중 보상",5,"기체 손상이나 비대칭 무장으로 생기는 힘의 차이를 남은 날개에 재분배합니다."],
+	"max_rate":["최대 각속도",5,"현재 속도에서 허용하는 피치, 요, 롤 회전율에 대한 조종 명령의 비율입니다."],
+	"follow_roll":["카메라 롤 추종",5,"추적 카메라가 기체의 경사를 얼마나 따라갈지 정합니다."],
 	"level":["자동 수평 유지",1,"선회와 피치 조작을 놓으면 서서히 수평으로 돌아옵니다."],
 	"hover":["호버 보조",1,"저속에서 조작을 놓으면 제자리 비행으로 돌아갑니다. 시속 112 km 이상에서는 관성으로 활공합니다. 즉시 감속하려면 에어 브레이크를 쓰세요."],
 	"stability":["자세 안정화",1,"조작을 멈춘 뒤 남는 회전 관성을 줄여 줍니다."],

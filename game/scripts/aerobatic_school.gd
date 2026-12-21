@@ -151,9 +151,9 @@ func tick(s,dt: float) -> void:
 	peak_g=maxf(peak_g,f.g_load)
 	stage_time+=dt
 	s.objective="%02d / %02d     %s"%[s.phase+1,TITLES.size(),TITLES[s.phase]]
-	var boost:String=s.key("boost")
+	var boost:String=s.key("free_roll")
 	var bank:String=boost+" + "+s.key("bank_l")+" / "+s.key("bank_r")
-	var pull:String=s.key("forward")+" + "+boost+" + "+s.key("up")
+	var pull:String=s.key("forward")+" + "+s.key("boost")+" + "+boost+" + "+s.key("pitch_u")
 	if s.phase==0:
 		_s_turn(s,dt)
 		return

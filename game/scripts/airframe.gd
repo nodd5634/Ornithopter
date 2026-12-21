@@ -178,15 +178,16 @@ func animate(f: Flight, dt: float) -> void:
 			var layer := 1. if tier==0 else -1.
 			var index := ch*2+tier
 			var wing := wings[index]
+			wing.visible=not f.wings.blades[index].broken
 			wing.transform=d.blade_local(ch,layer,f.span)
 			wing.set_instance_shader_parameter("flex",d.flex(ch,layer,f.span))
-			var blade_speed := absf(cos(d.phase[ch]))*d.hz[ch]*d.stroke
+			var blade_speed := (.24+absf(cos(d.blade_phase[index])))*d.individual_rate(index)*d.stroke
 			for j in GHOSTS:
 				var trace := traces[index*GHOSTS+j]
 				var alpha := blur*smoothstep(.085,1.1,blade_speed)*(.172-.042*j)
-				trace.visible=alpha>.007 and f.span>.7
+				trace.visible=wing.visible and alpha>.007 and f.span>.7
 				if trace.visible:
-					var back := -(j+1)*.0041
+					var back := -(j+1)*.0049
 					trace.transform=d.blade_local(ch,layer,f.span,back)
 					trace.set_instance_shader_parameter("flex",d.flex(ch,layer,f.span,back))
 					trace.set_instance_shader_parameter("opacity",alpha)

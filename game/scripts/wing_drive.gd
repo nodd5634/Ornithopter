@@ -10,7 +10,11 @@ const GAP := .665
 const HOVER_TILT := .776
 const RPM_TRAVEL := .31
 const INCIDENCE_TRAVEL := .29
-const MAX_RATE := 8.75
+const MAX_RATE := 34.
+var blade_phase:=PackedFloat64Array([0.,0.,2.51,2.51,0.,0.,2.51,2.51])
+var load_ratio:=PackedFloat32Array([0.,0.,0.,0.,0.,0.,0.,0.])
+var condition:=PackedFloat32Array([1.,1.,1.,1.,1.,1.,1.,1.])
+var trim:=PackedFloat32Array([0.,0.,0.,0.,0.,0.,0.,0.])
 
 var phase := PackedFloat64Array([.0,2.51,.0,2.51])
 var hz := PackedFloat64Array([0.,0.,0.,0.])
@@ -36,7 +40,7 @@ static func mount(ch: int) -> Vector3:
 	return Vector3(side(ch)*(2.12 if (ch&1)==0 else 1.96),ROOT_Y,STATIONS[ch&1])
 
 func start(airborne: bool) -> void:
-	rate=4.82 if airborne else 0.
+	rate=14.4 if airborne else 0.
 	stroke=.275 if airborne else .0
 	tilt=HOVER_TILT if airborne else 0.
 	hz.fill(rate)
@@ -100,7 +104,17 @@ func cycle_step(dt: float, target_rate: float, target_stroke: float, span: float
 		var lock := wrapf(neutral-phase[i],-PI,PI)*.34*(1.-absf(rpm[i]))
 		hz[i]=clampf(rate*(1.+rpm[i]*RPM_TRAVEL)+lock*minf(rate*.37,1.),0.,MAX_RATE)
 		phase[i]=fposmod(phase[i]+hz[i]*TAU*dt,TAU)
-		average+=hz[i]*.25
+		for idx in [i*2,i*2+1]:
+			var f:=individual_rate(idx)
+			blade_phase[idx]=fposmod(blade_phase[idx]+dt*TAU*f,TAU)
+			average+=f*.125
+
+func individual_rate(idx:int) -> float:
+	return minf(MAX_RATE,hz[idx>>1]*(1.+trim[idx]*.15)*sqrt(condition[idx]))
+
+func blade_angle(ch:int,layer:float,offset:float) -> float:
+	var i:=2*ch+int(layer<0.)
+	return blade_phase[i]+TAU*individual_rate(i)*offset
 
 func spread(ch: int, extension: float, speed: float) -> float:
 	# The forward shafts stow outside the aft ones. During the last part of
@@ -113,21 +127,22 @@ func yoke(ch: int, extension: float, speed: float) -> Transform3D:
 	var swivel := Basis(Vector3.UP,-side(ch)*spread(ch,extension,speed))
 	return Transform3D(swivel*Basis(Vector3.RIGHT,-tilt),mount(ch))
 
-func opening(ch: int, span: float, offset := 0.) -> float:
+func opening(ch: int, span: float, offset := 0., layer:=1.) -> float:
 	var active := smoothstep(.54,.99,span)
-	var t := phase[ch]+TAU*hz[ch]*offset
+	var t := blade_angle(ch,layer,offset)
 	var rest := lerpf(.014,.032+.016*front(ch),active)
 	# One crank, two opposite motions: no paths through the other blade.
-	return rest+active*stroke*(.549+.502*sin(t))*(1.+rpm[ch]*.105)
+	return rest+active*stroke*condition[ch*2+int(layer<0.)]*(.549+.502*sin(t))*(1.+rpm[ch]*.105)
 
 func feather(ch: int, layer: float, span: float, offset := 0.) -> float:
-	var t := phase[ch]+TAU*hz[ch]*offset
-	var dynamic_pitch := layer*cos(t)*minf(.56,stroke*1.73)
+	var t := blade_angle(ch,layer,offset)
+	var i:=ch*2+int(layer<0.)
+	var dynamic_pitch := layer*cos(t)*minf(.56,stroke*1.73)*condition[i]+.12*trim[i]
 	return lerpf(.14,.059+dynamic_pitch+vane[ch]*INCIDENCE_TRAVEL,smoothstep(.52,1.,span))
 
 func blade_local(ch: int, layer: float, span: float, offset := 0.) -> Transform3D:
 	var sweep_axis := Vector3.BACK
-	var hinge := Basis(sweep_axis,side(ch)*layer*opening(ch,span,offset))
+	var hinge := Basis(sweep_axis,side(ch)*layer*opening(ch,span,offset,layer))
 	var chord := Basis(Vector3.RIGHT,feather(ch,layer,span,offset))
 	return Transform3D(hinge*chord,Vector3(side(ch)*.32,layer*GAP,0.))
 
@@ -138,5 +153,5 @@ func tip(ch: int, layer: float, span: float, speed: float, fraction:=1.) -> Vect
 	return yoke(ch,span,speed)*blade_local(ch,layer,span)*Vector3(side(ch)*x,y,z)
 
 func flex(ch: int, layer: float, span: float, offset := 0.) -> float:
-	var t := phase[ch]+TAU*hz[ch]*offset
-	return -layer*.009*stroke*cos(t-.32)*smoothstep(.6,1.,span)
+	var t := blade_angle(ch,layer,offset)
+	return -layer*.009*condition[ch*2+int(layer<0.)]*stroke*cos(t-.32)*smoothstep(.6,1.,span)

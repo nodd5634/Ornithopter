@@ -98,7 +98,7 @@ func _transport(f: Flight, dt: float, gain: float) -> Basis:
 func follow(f: Flight, dt: float, world: Planet, storm: float, freelook := false) -> void:
 	clock += dt
 	var fast := smoothstep(12,208,f.speed)
-	var vibration := (.014 + storm*.18+f.damage_flash*.19+.024*fast+impulse)*shake
+	var vibration := (.014 + storm*.18+f.damage_flash*.19+f.wings.vibration*.24+f.deployment_load*.16+.035*float(f.overdrive)+.024*fast+impulse)*shake
 	impulse = move_toward(impulse,0.0,dt*3.6)
 	var tremor := Vector3(sin(clock*41.4)+.31*sin(clock*92.),cos(clock*55.2)+.46*sin(clock*72.3),cos(clock*27.3))
 	var target_fov := selected_fov + fast*10.
