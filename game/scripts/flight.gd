@@ -235,7 +235,7 @@ func orient(frame: Basis) -> void:
 func flat_side_speed() -> float:
 	return vel.dot(Vector3(cos(yaw),0.,sin(yaw)))
 
-func _attitude(dt: float, c: Command, storm: float, integrity: float, air: Vector3) -> Vector3:
+func _attitude(dt: float, c: Command, air: Vector3) -> Vector3:
 	var rel := axes.transposed()*air
 	var approaching := maxf(0.,-rel.z)
 	var fast := smoothstep(12.,112.,approaching)
@@ -300,7 +300,7 @@ func _attitude(dt: float, c: Command, storm: float, integrity: float, air: Vecto
 	# each hinge and aerodynamic forces can change the attitude.
 	return request*limit*extension*SIGN_AXES*inertia
 
-func _integrate(dt:float, storm:float, requested:Vector3, air:Vector3) -> void:
+func _integrate(dt:float, storm:float) -> void:
 	var spin:=omega*SIGN_AXES
 	var gyro:=spin.cross(inertia*spin)
 	var passive:=.125+1.32*(1.-span)+.37*(1.-wings.authority)
@@ -343,7 +343,7 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 		power_lock=true
 	elif heat<.64 and charge>.22:
 		power_lock=false
-	overdrive=c.boost and not power_lock and engine_running and power_limit>.01
+	overdrive=c.boost and not power_lock and engine_running and power_limit>.01 and parts[Part.ENGINE]>.01 and parts[Part.POWER]>.01
 	var integrity:=minf(power_limit,parts[Part.ENGINE])*sqrt(parts[Part.POWER])*float(engine_running)
 	actuator_budget=integrity*(1. if overdrive else .82)
 	heat=clampf(heat+dt*(.013 if overdrive else -.032),0.,1.05)
@@ -352,7 +352,7 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	var air := vel-wind
 	airspeed = air.length()
 	drive.transition(dt,forward.dot(air),airspeed,c.drive,c.brake,span)
-	var moment_order:=_attitude(dt,c,storm,integrity,air)
+	var moment_order:=_attitude(dt,c,air)
 	var local_air := axes.transposed()*air
 	var flat_v := Vector3(vel.x,0.0,vel.z)
 	var ground_speed := flat_v.length()
@@ -455,7 +455,7 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 		var lift_max := maxf(0.,aero)+minf(7.,loading*.001)
 		glide_lift=clampf(commanded,lift_min,lift_max)*extension
 		beat_lift=clampf(commanded*extension-glide_lift,0.,available)
-	if on_ground and c.climb<=.01:
+	if on_ground and (c.climb<=.01 or not engine_running):
 		beat_lift=0.
 		glide_lift=0.
 		drive_force=Vector3.ZERO
@@ -507,7 +507,7 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	accel=total_force/mass+Vector3.DOWN*WEIGHT_G
 	collective*=wings.authority
 	lift_fraction=wings.sum_lift.y/(mass*WEIGHT_G)
-	_integrate(dt,storm,moment_order,air)
+	_integrate(dt,storm)
 	vel += accel*dt
 	vel = vel.limit_length(340)
 	var before := pos
@@ -530,7 +530,7 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	var wanted_freq := clampf(5.1+6.5*sqrt(collective)+6.9*engine+absf(omega.y)*1.3+float(overdrive)*5.5,0.,30.)*integrity
 	var stroke := (.083+.239*minf(1.16,collective)+.141*absf(throttle)+.063*absf(omega.z))*(.68+.32*slow)
 	wanted_freq+=minf(1.,absf(omega.z)*.59)
-	if on_ground:
+	if on_ground and c.climb<=.01:
 		wanted_freq=2.18*integrity
 		stroke=.038
 	elif gliding:

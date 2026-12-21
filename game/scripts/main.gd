@@ -39,6 +39,10 @@ var scenery := Events.new()
 var sound := Soundscape.new()
 var showcase := Showcase.new()
 var menu := Menu.new()
+const Inspection=preload("res://scripts/inspection.gd")
+var inspection:=Inspection.new()
+const Telemetry=preload("res://scripts/telemetry.gd")
+var telemetry:=Telemetry.new()
 var flags := OS.get_cmdline_user_args()
 var shots := ""
 var frames := 0
@@ -95,7 +99,13 @@ func _ready() -> void:
 	add_child(cam)
 	add_child(layer)
 	layer.add_child(hud)
+	layer.add_child(telemetry)
+	telemetry.init(run,cam)
+	layer.add_child(inspection)
 	layer.add_child(menu)
+	inspection.init(run,landscape.grain)
+	inspection.dismiss.connect(_resume)
+	inspection.feedback.connect(_menu_sound)
 	run.init(world,profile)
 	hud.init(run,cam)
 	menu.init(profile,run)
@@ -131,6 +141,8 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 	if run.active:
 		flush_record()
 	suspended=false
+	inspection.visible=false
+	telemetry.visible=automated and flags.has("--telemetry")
 	model.visible=true
 	result_delay=0.
 	menu.help_return=false
@@ -154,6 +166,8 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 		if flags.has("--fold"):
 			run.f.span=0.
 			run.f.wing_target=0.
+		if flags.has("--damage"):
+			for i in arg("--damage","4").split(","): run.f.damage_wing(clampi(int(i),0,7),1.)
 		if flags.has("--nav"):
 			run.show_nav=true
 		if flags.has("--pos"):
@@ -180,6 +194,8 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 			menu.set_screen(Menu.HOME)
 	rocks.track(run.f.pos,true)
 	cam.reset=true
+	if mode==Session.LAB and not automated:
+		_inspect(false)
 
 func apply_options(display:=false) -> void:
 	var o := profile.options
@@ -249,11 +265,15 @@ func _input(e: InputEvent) -> void:
 func handle_event(e: InputEvent) -> void:
 	if closing or not run.active:
 		return
+	if inspection.visible:
+		inspection.handle(e)
+		return
 	if menu.state!=Menu.OFF:
 		menu.navigate(e)
 		return
 	if run.f.dead or run.finished:
 		return
+	if telemetry.visible and telemetry.input(e): return
 	var action := controls.receive(e)
 	if action!="":
 		dispatch(action)
@@ -266,8 +286,18 @@ func dispatch(action: String) -> void:
 			_pause(Menu.MAP)
 		"help":
 			_pause(Menu.GUIDE)
+		"debug":
+			telemetry.visible=not telemetry.visible
+		"status": _inspect(false)
+		"service":
+			if run.can_service():
+				_inspect(true)
+			else:
+				run.notify("기지 착륙장에 기어를 내리고 1.5초 동안 정지하세요",2.6)
 		"retry":
-			if run.school:
+			if run.mode==Session.LAB:
+				start_session(Session.LAB,run.spawn)
+			elif run.school:
 				controls.reset()
 				run.act(action)
 				cam.reset=true
@@ -284,10 +314,20 @@ func _set_capture(enabled: bool) -> void:
 		Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if enabled else Input.MOUSE_MODE_VISIBLE
 
+func _inspect(base:bool,index:=0) -> void:
+	suspended=true
+	telemetry.visible=false
+	controls.reset()
+	run.c.clear()
+	hud.visible=false
+	_set_capture(false)
+	inspection.show_panel(base,index)
+
 func _pause(page: int) -> void:
 	if run.mode==Session.ATTRACT or run.f.dead or run.finished:
 		return
 	suspended=true
+	telemetry.visible=false
 	hud.visible=false
 	controls.reset()
 	run.c.clear()
@@ -421,6 +461,8 @@ func _process(dt: float) -> void:
 			if flags.has("--close"):
 				offset = Basis(Vector3.UP,angle+.43-f.yaw)*Vector3(0,4,11)
 			cam.look_at_from_position(f.pos+offset,f.pos+Vector3(0,1.8,0),Vector3.UP)
+	if telemetry.visible and not suspended: telemetry.update(dt)
+	hud.visible=not suspended and not telemetry.visible and not run.f.dead and not run.finished and menu.state==Menu.OFF
 	hud.update(dt)
 	sound.render(run,cam,dt,suspended,run.mode==Session.ATTRACT)
 	frames+=1
@@ -444,6 +486,11 @@ func _process(dt: float) -> void:
 		menu.tab=clampi(int(arg("--tab","0")),0,3)
 		menu.focus=clampi(int(arg("--focus","0")),0,menu._count()-1)
 		menu.queue_redraw()
+	if automated and not inspection.visible:
+		if frames==7 and opening_page=="status":
+			_inspect(false,int(arg("--slot","0")))
+		elif opening_page=="hangar" and run.can_service():
+			_inspect(true,int(arg("--slot","4")))
 	if shots!="" and frames==int(arg("--frame","30")):
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
@@ -454,7 +501,7 @@ func _process(dt: float) -> void:
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_WM_CLOSE_REQUEST:
 		close_game()
-	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not automated and run.active and menu.state==Menu.OFF:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready() and not automated and run.active and not inspection.visible and menu.state==Menu.OFF:
 		_pause(Menu.BREAK)
 
 func close_game(code:=0) -> void:

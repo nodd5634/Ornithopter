@@ -58,6 +58,7 @@ func _build_interceptor() -> void:
 	k.loft_z([Vector4(-6.5,.45,.3,.18),Vector4(-3.31,.94,.62,1.),Vector4(-2.,1.04,.41,1.09)],outline,INK)
 	for s in [-1,1]:
 		k.coat(.65,.45)
+		k.tube(Vector3(s*1.19,-.45,-3.2),Vector3(s*.91,-.43,-5.71),.16,STEEL,8,.11)
 		k.beam(Vector3(s*.81,.64,-3.29),Vector3(s*1.34,.75,2.82),.64,.84,RED)
 		k.tube(Vector3(s*1.45,0,-1.08),Vector3(s*1.39,.32,3.24),.94,STEEL,8,.72)
 		k.extrude([Vector3(s*.67,.21,3.7),Vector3(s*.88,.18,5.93),Vector3(s*3.3,2.55,7.47),Vector3(s*3.23,2.41,6.1)],Vector3(s*.14,-.14,0),RED)
@@ -137,7 +138,7 @@ func _animate(node: Node3D, e: Battle.Contact, time: float) -> void:
 	var dir := e.facing.normalized()
 	if dir.length_squared()>.2 and absf(dir.y)<.998:
 		if e.air:
-			node.basis=Basis.looking_at(dir,Vector3.UP)*Basis(Vector3.BACK,e.roll)
+			node.basis=e.flight.axes if e.flight else Basis.looking_at(dir,Vector3.UP)*Basis(Vector3.BACK,e.roll)
 			if e.ace:
 				node.scale=Vector3.ONE*1.38
 		else:
@@ -149,7 +150,9 @@ func _animate(node: Node3D, e: Battle.Contact, time: float) -> void:
 			var layer := 1. if (j&1)==0 else -1.
 			var aft := (j>>1)&1
 			var sweep := -.082+aft*.32
-			var flap := (.151+.129*sin(time*25.8+aft*2.51+e.phase))*layer
+			var blade:=e.flight.wings.blades[j]
+			wing.visible=not blade.broken
+			var flap:=e.flight.drive.opening(j>>1,e.flight.span,0.,layer)*layer
 			wing.basis=Basis(Vector3.UP,-s*sweep)*Basis(Vector3.BACK,flap*s)*Basis.from_scale(Vector3(s,1.,1.))
 
 func _line(a: Vector3,b: Vector3,width: float,ink: Color) -> void:

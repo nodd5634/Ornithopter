@@ -29,7 +29,8 @@ $Tests = @(
     @{Name="combat"},
     @{Name="modes"},
     @{Name="handling_envelope"; Args=@((Join-Path $Results "handling.csv"))},
-    @{Name="endurance"}
+    @{Name="endurance"},
+    @{Name="cockpit_flow"; Args=@("--test"); Render=$true}
 )
 $Score = 0
 $Possible = 0
@@ -39,6 +40,7 @@ foreach($test in $Tests) {
     $Label = if ($test.Out) { $test.Out } else { $test.Name }
     $Dest = Join-Path $Results "$Label.log"
     $Options = @("--headless","--path",$Game,"--script","res://tests/$($test.Name).gd")
+    if ($test.Render) { $Options = @("--path",$Game,"--position","24000,24000","--audio-driver","Dummy","--fixed-fps","60","--resolution","1280x720","--quit-after","240","--script","res://tests/$($test.Name).gd") }
     if ($test.Args) { $Options += "--"; $Options += $test.Args }
     & $Godot @Options 2>&1 | Out-File -LiteralPath $Dest -Encoding UTF8
     $Status = $LASTEXITCODE

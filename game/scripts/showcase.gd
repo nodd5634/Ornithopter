@@ -49,6 +49,8 @@ func step(s: Session,cam: Rig,dt: float) -> void:
 	for i in 4:
 		d.hz[i]=f.freq
 		d.phase[i]=1.46+sin(t*.81)*.38+t*5.2+2.59*(i&1)+d.side(i)*.046
+		d.blade_phase[i*2]=d.phase[i]
+		d.blade_phase[i*2+1]=d.phase[i]
 	f.span=1.
 	f.wind=Vector3(8.,0.,-4.)
 	var view_angle := angle+.073*sin(t*.174)

@@ -1,6 +1,7 @@
 extends RefCounted
 
 ## Fictional air encounter. Position and timers only; no rendering dependencies.
+const Command=preload("res://scripts/command.gd")
 const Flight = preload("res://scripts/flight.gd")
 const Planet = preload("res://scripts/planet.gd")
 const Rack=preload("res://scripts/rack.gd")
@@ -45,6 +46,15 @@ class Contact extends RefCounted:
 	var home := Vector3.ZERO
 	var dead := false
 	var visible_to_player := true
+	var flight:Flight
+	var stick:=Command.new()
+	var hardpoint:=-1.
+	func socket() -> Vector3:
+		hardpoint=-hardpoint
+		if flight:
+			return pos+flight.axes*Vector3(.91*hardpoint,-.43,-5.71)*(1.38 if ace else 1.)
+		var basis:=Basis.looking_at(facing,Vector3.UP) if absf(facing.y)<.998 else Basis.IDENTITY
+		return pos+basis*Vector3(1.92*hardpoint,.34,-9.92)
 
 class Round extends RefCounted:
 	var tag := 0
@@ -166,6 +176,11 @@ func add_contact(pos: Vector3, airborne: bool, ace:=false) -> Contact:
 	else:
 		e.pos.y=maxf(pos.y,world.ground(e.pos)+81.)
 	e.facing=(f.pos-e.pos).normalized()
+	if e.air:
+		e.flight=Flight.new()
+		e.flight.start(world,e.pos,maxf(5.,e.pos.y-world.surface(e.pos)-Flight.BELLY),atan2(e.facing.x,-e.facing.z))
+		e.flight.vel=e.flight.forward*31.
+		e.flight.aid_hover=false
 	targets.append(e)
 	return e
 
@@ -430,15 +445,23 @@ func _ray(p: Vector3, dir: Vector3, session) -> Vector3:
 			session.emit("spark",q,dir,.51)
 			return q
 	if victim:
-		_hit(victim,Rack.DAMAGE[LANCE],session)
+		_hit(victim,Rack.DAMAGE[LANCE],session,end)
 		session.emit("spark",end,dir,.6)
 	elif wall is Vector3:
 		session.emit("spark",end,dir,.68)
 	return end
 
-func _hit(e: Contact, damage: float, session) -> void:
+func _hit(e: Contact, damage: float, session, point:=Vector3.INF) -> void:
 	if e.dead:
 		return
+	if e.flight and point.is_finite():
+		var local:=e.flight.axes.transposed()*(point-e.pos)
+		if absf(local.x)>1.64:
+			var idx:=(4 if local.x>0. else 0)+(2 if local.z>0. else 0)+(1 if local.y<.36 else 0)
+			e.flight.damage_wing(idx,damage*.034)
+			damage*=.64
+		else:
+			e.flight.damage_part(Flight.Part.ENGINE if local.z>0. else Flight.Part.FCC,damage*.006)
 	e.hp-=damage
 	hits+=1
 	e.hit=.17
@@ -551,7 +574,7 @@ func _projectiles(dt: float,session) -> void:
 					continue
 				var nearest := Geometry3D.get_closest_point_to_segment(e.pos,r.previous,r.pos)
 				if nearest.distance_to(e.pos)<e.r+r.size:
-					if r.kind not in [BOMB,SHELL]: _hit(e,r.damage,session)
+					if r.kind not in [BOMB,SHELL]: _hit(e,r.damage,session,nearest)
 					impact=true
 					break
 		if impact or spent:
@@ -568,7 +591,7 @@ func _projectiles(dt: float,session) -> void:
 				r.trail=.029
 
 func _ai(dt: float,session) -> void:
-	for e in targets:
+	for e:Contact in targets.duplicate():
 		e.hit=maxf(0,e.hit-dt)
 		var delta := f.pos-e.pos
 		var distance := delta.length()
@@ -595,13 +618,35 @@ func _ai(dt: float,session) -> void:
 			var desired_speed := (82. if e.ace else 59.) + (27. if distance>1020 else 0.)
 			var ahead := e.pos+direction*147.
 			var fly_y := maxf(world.ground(e.pos)+54.,maxf(world.ground(ahead)+69.,f.pos.y+23.+sin(time*.6+e.phase)*45.))
-			var goal := direction*desired_speed
-			goal.y=clampf((fly_y-e.pos.y)*.71,-43.,62.)
-			e.vel=e.vel.lerp(goal,1.-exp(-dt*1.43))
-			e.pos+=e.vel*dt
-			e.pos.y=maxf(world.ground(e.pos)+33.,e.pos.y)
-			e.roll=lerpf(e.roll,clampf(e.facing.cross(direction).y*1.88,-.87,.87),dt*3.1)
-			e.facing=e.facing.lerp(e.vel.normalized(),dt*3.2).normalized()
+			var plane:=e.flight
+			var stick:=e.stick
+			var heading_error:=wrapf(atan2(direction.x,-direction.z)-plane.yaw,-PI,PI)
+			var clearance:=minf(plane.height,e.pos.y-world.ground(e.pos+e.vel*2.))
+			var cautious:=1.-smoothstep(46.,101.,clearance)
+			var safe_speed:=desired_speed*(1.-.53*smoothstep(.61,2.46,absf(heading_error)))
+			stick.clear()
+			stick.drive=clampf(.23+(safe_speed-e.vel.dot(plane.forward))*.079,-.85,1.)
+			stick.boost=distance>930. or (e.ace and e.state=="break")
+			stick.yaw=clampf(heading_error*1.8,-1.,1.)*(1.-cautious*.88)
+			stick.bank=clampf(heading_error*.37,-.39,.39)*(1.-cautious)
+			if absf(fly_y-e.pos.y)>5.:
+				stick.climb=clampf((fly_y-e.pos.y)*.043,-.63,.9)
+			if clearance<55.: stick.climb=1.
+			if plane.wings.authority<.52:
+				e.state="emergency"
+				plane.gear_target=true
+				stick.clear()
+				stick.brake=true
+				stick.climb=-.32
+			plane.step(dt,stick,world,session.storm)
+			e.vel=plane.vel
+			e.pos=plane.pos
+			e.facing=plane.forward
+			e.roll=-plane.bank
+			if plane.dead or plane.on_ground:
+				_hit(e,e.hp+1.,session)
+				continue
+			if e.state=="emergency": continue
 		else:
 			e.facing=e.facing.lerp(flight_dir,dt*2.1).normalized()
 		e.shoot-=dt
@@ -614,13 +659,14 @@ func _ai(dt: float,session) -> void:
 			var spread := clampf(distance*.009,1.6,16.)*(.57 if e.ace else 1.)
 			aim+=Vector3(rng.randf_range(-spread,spread),rng.randf_range(-spread,spread),rng.randf_range(-spread,spread))
 			var direction := (aim-e.pos).normalized()
-			_spawn(ENEMY_BOLT,e.pos+direction*6.,direction*442.,7. if e.air else 9.,3.4,null)
-			session.emit("enemy",e.pos,direction)
+			var muzzle:=e.socket()
+			_spawn(ENEMY_BOLT,muzzle,direction*442.,7. if e.air else 9.,3.4,null)
+			session.emit("enemy",muzzle,direction)
 			e.shoot=rng.randf_range(1.23,2.34)*(.58 if e.ace else 1.)
 			enemy_fired+=1
 		if e.homing<=0 and distance>230. and (e.air or wave>1):
 			var direction := (flight_dir+Vector3.UP*.16).normalized()
-			_spawn(ENEMY_TRACK,e.pos+direction*6.,direction*161.,17.,9.,null)
+			_spawn(ENEMY_TRACK,e.socket(),direction*161.,17.,9.,null)
 			e.homing=rng.randf_range(8.,13.)
 			session.emit("inbound",e.pos,direction)
 			enemy_fired+=1

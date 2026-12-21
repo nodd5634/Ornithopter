@@ -38,29 +38,35 @@ func _initialize() -> void:
 		s.c.clear()
 		match s.phase:
 			0:s.c.climb=1.
-			2:s.c.yaw=1.
-			3:
+			2:s.c.strafe=1.
+			3:s.c.yaw=1.
+			4:s.c.pitch=1.
+			5:
+				s.c.bank=1.
+				s.c.strafe=1.
+			6:
 				if f.gear_target:
 					s.act("gear")
 				s.c.drive=1.
-			4:
+				s.c.boost=true
+			7:
 				s.c.brake=true
 				s.c.climb=1.
-			5:
+			8:
 				if f.wing_target>.9:
 					s.act("wings")
-			6:
+			9:
 				if f.wing_target<.9:
 					s.act("wings")
 				s.c.brake=true
-			7:
+			10:
 				if not f.gear_target:
 					s.act("gear")
 				s.c.brake=true
-			8:s.c.climb=-1
+			11:s.c.climb=-1
 		s.tick(DT)
 		s.event_queue.clear()
-	check(s.victory and s.phase==9 and s.f.on_ground and s.f.health>95., "lesson chain",[s.phase,s.time,s.f.height,s.f.health])
+	check(s.victory and s.phase==12 and s.f.on_ground and s.f.health>95., "lesson chain",[s.phase,s.time,s.f.height,s.f.health])
 	start(Session.FREE)
 	s.act("weather")
 	tick(9.)

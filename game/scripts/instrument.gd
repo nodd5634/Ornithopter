@@ -54,7 +54,11 @@ func _draw() -> void:
 		for layer in [-1.,1.]:
 			var angle:=lerpf(1.39,layer*(.069+f.drive.opening(ch,f.span)*.73)+order*.097,f.span)
 			var origin:=Vector2(857+sign_x*16.,125.+order*6.+layer*12.)
-			draw_line(origin,origin+Vector2(sign_x*cos(angle),sin(angle))*103.,LIT if f.span>.75 else GOLD,4,true)
+			var blade:=f.wings.blades[ch*2+int(layer>0.)]
+			if not blade.broken:
+				draw_line(origin,origin+Vector2(sign_x*cos(angle),sin(angle))*103.,LIT if f.span>.75 and blade.quality>.96 else GOLD,4,true)
+			else:
+				draw_circle(origin+Vector2(sign_x*41.,layer*18.),6.,Color("ff4122"))
 			draw_circle(origin,4.5,PEARL)
 	draw_rect(Rect2(849,78,16,92),PEARL)
 	glyph(MONO,"%02d°  /  %.1f Hz"%[roundi(rad_to_deg(f.drive.tilt)),f.freq],729,36,24)

@@ -40,6 +40,8 @@ class Blade:
 	var allocation := 0.
 	var margin := 0.
 	var quality := 1.
+	var swept_speed := 0.
+	var flow := 0.
 
 	func _init(index:int) -> void:
 		id=index
@@ -113,8 +115,14 @@ func prepare(d:Drive, span:float, speed:float, rel:Vector3, spin:Vector3, center
 		authority+=drive_factor*.125
 		if b.broken:
 			losses+=1
-		b.cap=limits*(.125*drive_factor)
-		b.lower=-Vector3(b.cap.x,negative*.125*drive_factor,b.cap.z)
+		# Cycle-averaged authority from local cross-flow and the tangential
+		# speed of the driven spar at 53% span. A stationary crank at rest
+		# cannot provide hover. In cruise, forward flow supports feathering.
+		b.swept_speed=b.length*.53*PI*d.stroke*d.individual_rate(b.id)*sqrt(drive_factor)
+		var forward_flow:=maxf(0.,-b.relative.z)
+		b.flow=smoothstep(.15,1.,b.swept_speed/21.+forward_flow/62.)
+		b.cap=limits*(.125*drive_factor*b.flow)
+		b.lower=-Vector3(b.cap.x,negative*.125*drive_factor*b.flow,b.cap.z)
 		max_lift+=b.cap.y
 		left_right[b.id>>2]+=b.cap.y
 		front_rear[ch&1]+=b.cap.y

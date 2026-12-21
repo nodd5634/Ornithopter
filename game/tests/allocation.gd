@@ -27,6 +27,14 @@ func verify(ok:bool,label:String,data:Variant) -> void:
 	print("PASS " if ok else "FAIL ",label," | ",data)
 
 func _initialize() -> void:
+	reset(0.)
+	f.engine_running=false
+	c.climb=1.
+	step(1.4)
+	verify(f.on_ground and f.freq<.01 and f.wings.max_lift<.01,"engine stop prevents lift",[f.freq,f.wings.max_lift])
+	f.engine_running=true
+	step(1.8)
+	verify(f.height>10. and f.wings.blades[0].swept_speed>10.,"spool before takeoff",[f.height,f.freq])
 	reset()
 	c.strafe=1.
 	step(1.5)
@@ -65,7 +73,7 @@ func _initialize() -> void:
 		force+=b.force
 		torque+=(b.joint-f.center).cross(b.force)
 	verify(force.distance_to(f.wings.delivered)<.15 and torque.distance_to(f.wings.moment)<.2,"sum F and r cross F",[force,torque])
-	verify(f.vel.is_finite() and f.omega.is_finite() and f.vel.abs().min_axis_index()>=0 and f.omega.length()>.05,"combined six axes",[f.vel,f.omega])
+	verify(f.vel.is_finite() and f.omega.is_finite() and f.vel.abs()[f.vel.abs().min_axis_index()]>.2 and f.omega.abs()[f.omega.abs().min_axis_index()]>.03,"combined six axes",[f.vel,f.omega])
 	for idx in 8:
 		reset(850.,[idx])
 		step(6.)

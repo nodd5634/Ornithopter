@@ -81,16 +81,24 @@ func pilot(s:Session,u,dt:float) -> void:
 		"tour":
 			# A sustained climbing/descending orbit. Commands act on the
 			# unmodified dynamics, with a short break in the turn each lap.
-			var cycle:=fmod(t,35.)
-			var target_v:=92.+16.*sin(t*.158)
-			c.drive=clampf((target_v-f.speed)*.103+.54,-.50,1.)
-			c.bank=(.91-.30*smoothstep(26.,30.,cycle)+.30*smoothstep(33.,35.,cycle))
-			var y:=s.world.site_pos(0).y+383.+97.*sin(t*.11)
-			c.climb=clampf((y-f.pos.y)*.075,-.69,.72)
-			if f.height<110.:
-				c.climb=.95
-			if f.height<32.:
-				c.bank=0.
+			var target_v:=78.+12.*sin(t*.158)
+			c.drive=clampf((target_v-f.speed)*.09+.36,-.50,1.)
+			# Aim at a tangent to a 600 m loiter circle. Reduce bank early
+			# to retain a vertical component with body-axis collective.
+			var radial:=Vector3(f.pos.x-600.,0.,f.pos.z)
+			var course:=Vector3(-radial.z,0.,radial.x).normalized()
+			course-=radial.normalized()*clampf((radial.length()-600.)*.003,-.64,1.34)
+			var heading_error:=wrapf(atan2(course.x,-course.z)-f.yaw,-PI,PI)
+			var y:=s.world.site_pos(0).y+552.+75.*sin(t*.11)
+			var ahead:=f.height
+			for k in [1.5,3.,5.]:
+				ahead=minf(ahead,f.pos.y-s.world.ground(f.pos+f.vel*k))
+			var caution:=maxf(1.-smoothstep(179.,300.,ahead),smoothstep(10.,104.,y-f.pos.y))
+			c.bank=clampf(.67+1.65*heading_error,-.86,.86)*(1.-.51*caution)
+			if absf(y-f.pos.y)>9.:
+				c.climb=clampf((y-f.pos.y)*.024,-.46,.88)
+			if ahead<176.:
+				c.climb=.97
 			var change:=floori(t/50.)
 			if change!=changes:
 				changes=change

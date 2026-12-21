@@ -121,7 +121,12 @@ func _airframe() -> void:
 			var theta := lerpf(1.39,tier*angle+offset*.12,smoothstep(0.,1.,f.span))
 			var dir := Vector2(sign_x*cos(theta),sin(theta))
 			var pivot := root+Vector2(0.,tier*5.5)
-			segment(pivot,pivot+dir*(40.-2.34*offset),color if offset>0. else Color(color,.67),2.32)
+			var blade:=f.wings.blades[i*2+int(tier>0.)]
+			var tint:=color if offset>0. else Color(color,.67)
+			if blade.quality<.95: tint=PEACH if blade.quality>.42 else RED
+			if not blade.broken:
+				segment(pivot,pivot+dir*(40.-2.34*offset),tint,2.32)
+			else: label(MONO,"×",pivot.x+dir.x*24.,pivot.y+dir.y*24.+6.,19,RED,MID,23.)
 			draw_circle(pivot,1.8,paper)
 	segment(p+Vector2.UP*15,p+Vector2.DOWN*18,paper,3.5)
 	var stage:=run.wing_label()
@@ -206,6 +211,8 @@ func _tape(alt: bool) -> void:
 	label(HEAD,title,x-dir*62,y-43,17,paper,MID,90.)
 	label(MONO,unit,x-dir*65,y+46,15,paper,MID,80.)
 	var readout := ("%+.1f m/s"%f.vel.y) if alt else ("%.1f G"%f.g_load)
+	if not alt:
+		label(MONO,"TAS %03d"%roundi(f.airspeed*3.6),x-dir*55,y+169,15,cyan,MID,128.)
 	label(MONO,readout,x-dir*55,y+143,17,PEACH if alt and f.vel.y< -15. else paper,MID,128.)
 
 func _condition() -> void:
@@ -215,7 +222,11 @@ func _condition() -> void:
 	label(HEAD,"내구도",x,y,17,health)
 	label(MONO,"%03d"%roundi(f.health),x+239,y,18,health,RIGHT,59.)
 	meter(x,y+11,239,6,f.health*.01,health,12)
-	label(HEAD,"엔진",x,y+53,17,paper)
+	label(HEAD,"최대 출력" if f.overdrive else ("냉각 중" if f.power_lock else ("엔진" if f.engine_running else "정지")),x,y+53,17,PEACH if f.overdrive else paper)
+	if f.overdrive or f.power_lock:
+		label(MONO,"PWR %02d%%   TEMP %02d%%"%[roundi(f.charge*100.),roundi(f.heat*100.)],x,y-31.,15,PEACH)
+	if run.can_service():
+		label(HEAD,run.key("service")+"   정비 격납고",mid.x,h-132,18,cyan,MID,273.)
 	label(MONO,"%d %%"%roundi(f.engine*100.),x+239,y+53,17,paper,RIGHT,90.)
 	meter(x,y+65,239,4,f.engine,PEACH if f.engine>.92 else cyan)
 	if run.battle==null:
@@ -336,15 +347,22 @@ func _ordnance() -> void:
 	label(NUM,b.ammo_string(),w-47,y+2,38,paper,RIGHT,138.)
 	meter(x,y+15,274,6,b.energy*.01,cyan,14)
 	label(KR,"에너지   %d%%"%roundi(b.energy),x,y+47,17,cyan)
-	label(HEAD,"플레어   %02d"%b.flares,w-47,y+47,17,paper,RIGHT,147.)
-	label(KR,"보조  ·  "+b.secondary_name(),x,y+80,16,paper)
-	if b.shield:
-		label(HEAD,"실드 작동",w-47,y+80,16,cyan,RIGHT,120.)
+	if b.rack.mounted[6]>=0: label(HEAD,"플레어   %02d"%b.flares,w-47,y+47,17,paper,RIGHT,147.)
+	if b.secondary()>=0: label(KR,"보조  ·  "+b.secondary_name(),x,y+80,16,paper)
+	if b.field.requested or b.field.state in [5,7]:
+		label(HEAD,"실드 "+b.field.NAMES[b.field.state],w-47,y+80,15,cyan if b.shield else PEACH,RIGHT,122.)
+	if b.rack.bay!=0:
+		label(HEAD,"무장실   /   "+b.rack.BAY_NAMES[b.rack.bay],w-47,y-42,16,PEACH,RIGHT,252.)
 
 func _pilot_ordnance() -> void:
-	var b=run.battle
+	var b:=run.battle
+	var t:="%.0f%%"%b.energy
+	if b.rack.mounted[6]>=0: t+="   /   FLR "+str(b.flares)
 	label(HEAD,b.weapon_name(),w-45,h-138,20,paper,RIGHT,206.)
-	label(MONO,str(roundi(b.energy))+"%   /   FLR "+str(b.flares),w-45,h-100,17,cyan,RIGHT,246.)
+	label(MONO,t,w-45,h-100,17,cyan,RIGHT,246.)
+	label(HEAD,"실드 "+b.field.NAMES[b.field.state],w-45,h-67,17,cyan if b.shield else PEACH,RIGHT,205.)
+	label(HEAD,b.secondary_name(),w-45,h-37,16,paper,RIGHT,219.)
+	label(MONO,"ENG %d%%  /  TAS %d"%[roundi(f.engine*100.),roundi(f.airspeed*3.6)],43,h-92,16,PEACH if f.overdrive else cyan)
 
 func _messages() -> void:
 	if not run.warning.is_empty():

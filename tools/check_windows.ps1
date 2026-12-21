@@ -4,7 +4,7 @@ param([string]$Build = '', [string]$Output = '')
 $ErrorActionPreference='Stop'
 $Root=Split-Path -Parent $PSScriptRoot
 if(-not $Build){$Build=Join-Path $Root 'dist/Ornithopter'}
-if(-not $Output){$Output=Join-Path $Root 'artifacts/paired/screens'}
+if(-not $Output){$Output=Join-Path $Root 'artifacts/flight2/screens'}
 $Exe=Join-Path $Build 'Ornithopter.exe'
 $Data=Join-Path $Build 'Ornithopter.pck'
 if(-not (Test-Path -LiteralPath $Data)){throw "Missing PCK: $Data"}
@@ -21,7 +21,13 @@ $Views=@(
     @('bank',0,106,'--route bank --alt 262 --clean'),
     @('fold',0,121,'--route dive --camera 2 --alt 310 --clean'),
     @('cockpit',0,99,'--camera 1 --route bank --alt 310'),
-    @('handbook',5,14,'--page guide --tab 0')
+    @('handbook',5,14,'--page guide --tab 0'),
+    @('hangar',0,121,'--pad --page hangar --slot 4'),
+    @('damage',7,52,'--damage 3,4 --page status --slot 4'),
+    @('physics',7,52,'--damage 1,4 --telemetry'),
+    @('bay',0,25,'--aux --camera 5 --clean'),
+    @('shield',0,52,'--shield --camera 4'),
+    @('controls',5,27,'--page setup --tab 1')
 )
 foreach ($view in $Views) {
     $name,$mode,$frame,$extra=$view

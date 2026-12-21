@@ -6,7 +6,7 @@ const Rig = preload("res://scripts/rig.gd")
 const Profile = preload("res://scripts/profile.gd")
 const LOOPS := ["rotor","wings","wind","storm","cabin","subsurface","field","horizon"]
 const EXTERIOR := ["extend","fold","gear","land","hit","gun","enemy","launch","hunter","flare",
-	"laser","blast","destroy","breach","tremor","absorb"]
+	"bay_open","bay_close","drop","lob","fracture","laser","blast","destroy","breach","tremor","absorb"]
 const PANEL := ["alert","lock","inbound","select","ping","shield_on","shield_off","pass","ui","accept","back","win","lose"]
 const GAINS := {"gun":.53,"laser":.44,"blast":.79,"destroy":.88,"tremor":.47,"breach":.83,
 	"select":.53,"ui":.46,"accept":.6,"back":.49,"alert":.44,"lock":.42,"inbound":.61,

@@ -56,6 +56,7 @@ var worm: Burrow
 var course: Course
 var damage_alarm := 0.
 var wind_peak := 0.
+var damage_mask:=0
 
 func init(p: Planet, settings: Profile) -> void:
 	world=p
@@ -101,6 +102,7 @@ func begin(selected: int, at := 0, override_height := -1.) -> void:
 	stage_text=""
 	damage_alarm=0
 	wind_peak=0
+	damage_mask=0
 	checkup=0
 	if mode!=ATTRACT:
 		profile.data.sorties+=1
@@ -251,6 +253,9 @@ func warning_text() -> String:
 				return "전방 지형 주의"
 	if f.wings.authority<.97 or f.parts[Flight.Part.ENGINE]<.86:
 		return f.status()+"   ·   "+key("status")+" 기체 진단"
+	if f.parts[Flight.Part.BAY]<.31: return "무장실 고장  ·  정비 필요"
+	if f.parts[Flight.Part.GEAR]<.51: return "착륙 장치 손상  ·  천천히 접근"
+	if f.parts[Flight.Part.SHIELD]<.06: return "실드 발생기 파손"
 	if f.health<24:
 		return "동체 심각 손상  ·  기지로 복귀"
 	if storm>.71:
@@ -349,6 +354,13 @@ func tick(dt: float) -> void:
 	if strikes!=f.strike_count:
 		emit("land",f.last_strike,f.vel,16.)
 		emit("hit",f.last_strike,f.vel,.37)
+	if f.broken_count>0 or damage_mask!=0:
+		var mask:=0
+		for b in f.wings.blades:
+			if b.broken:
+				mask|=1<<b.id
+				if not (damage_mask & (1<<b.id)): emit("fracture",f.pos+f.axes*b.joint,f.vel)
+		damage_mask=mask
 	total_distance+=dt*f.speed
 	wind_peak=maxf(wind_peak,f.wind.length())
 	_ground(dt)

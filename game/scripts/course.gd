@@ -6,7 +6,7 @@ const ROUTE: Array[Vector3] = [
 	Vector3(-841,241,-2761),Vector3(-501,303,-3039),Vector3(-173,361,-3301),
 	Vector3(89,316,-3581),Vector3(327,235,-4033),Vector3(538,221,-4568),
 	Vector3(847,217,-5010)]
-const LESSONS := 9
+const LESSONS := 12
 const LIMIT := 184.
 var start_heading := 0.
 var steady := 0.
@@ -72,21 +72,36 @@ func _training(s,dt: float) -> void:
 			pass_stage=steady>=3.
 			start_heading=f.yaw
 		2:
+			s.objective=prefix+"수평 측면 이동"
+			s.hint="%s 또는 %s 로 기울이지 않고 옆으로 이동하세요"%[s.key("left"),s.key("right")]
+			s.progress=absf(f.axes.x.dot(f.vel))/4.5
+			pass_stage=s.progress>=1. and absf(f.bank)<.11 and absf(s.c.strafe)>.42
+		3:
 			s.objective=prefix+"기수 선회"
 			s.hint="%s 또는 %s 로 기수를 60° 돌리세요"%[s.key("yaw_l"),s.key("yaw_r")]
 			s.progress=absf(wrapf(f.yaw-start_heading,-PI,PI))/deg_to_rad(60.)
 			pass_stage=s.progress>=1. and not f.on_ground
-		3:
-			s.objective=prefix+"전진 가속"
-			s.hint="%s 로 착륙 장치를 접고  %s 로 110 km/h까지 가속"%[s.key("gear"),s.key("forward")]
-			s.progress=clampf(f.vel.dot(f.forward)*3.6/110.,0.,1.)
-			pass_stage=s.progress>=1. and f.gear<.1
 		4:
+			s.objective=prefix+"기수 들기"
+			s.hint="마우스를 위로 밀거나 %s 키로 기수를 10° 올리세요"%s.key("pitch_u")
+			s.progress=maxf(0.,f.pitch)/deg_to_rad(10.)
+			pass_stage=s.progress>=1.
+		5:
+			s.objective=prefix+"경사 가속"
+			s.hint="%s + %s 또는 %s + %s 로 같은 방향의 이동과 롤을 함께 쓰세요"%[s.key("left"),s.key("bank_l"),s.key("right"),s.key("bank_r")]
+			s.progress=absf(f.bank)/.42
+			pass_stage=s.progress>=1. and s.c.strafe*f.bank>.14
+		6:
+			s.objective=prefix+"최대 출력 가속"
+			s.hint="%s 로 기어를 접고 %s + %s 로 215 km/h까지 가속하세요"%[s.key("gear"),s.key("boost"),s.key("forward")]
+			s.progress=clampf(f.vel.dot(f.forward)*3.6/215.,0.,1.)
+			pass_stage=s.progress>=1. and f.gear<.1 and f.overdrive
+		7:
 			s.objective=prefix+"급강하 준비"
 			s.hint="%s 로 감속하고  %s 로 200 m까지 상승하세요"%[s.key("brake"),s.key("up")]
 			s.progress=f.height/200.
 			pass_stage=f.height>=200. and not f.on_ground
-		5:
+		8:
 			s.objective=prefix+"날개 접기와 자유낙하"
 			s.hint="%s 로 날개를 접고 수직 속도 −14 m/s까지 대기"%s.key("wings")
 			s.progress=.51*(1.-f.span)+.49*clampf(-f.vel.y/14.,0,1)
@@ -94,10 +109,10 @@ func _training(s,dt: float) -> void:
 				pass_stage=true
 				s.emit("alert",f.pos)
 			elif f.height<101.:
-				s.phase=4
+				s.phase=7
 				f.wing_target=1.
 				s.notify("고도가 낮아 날개를 자동 전개했습니다")
-		6:
+		9:
 			s.objective=prefix+"양력 회복"
 			s.hint="즉시 %s 로 전개하고  %s 로 감속하세요"%[s.key("wings"),s.key("brake")]
 			s.progress=.52*f.span+.48*clampf(1.-absf(f.vel.y)/23.,0.,1.)
@@ -106,14 +121,14 @@ func _training(s,dt: float) -> void:
 				f.wing_target=1.
 				f.set_manual(false)
 				f.aid_height=true
-				s.phase=4
+				s.phase=7
 				s.notify("훈련 안전장치 작동  ·  다시 고도를 확보하세요",3.)
-		7:
+		10:
 			s.objective=prefix+"착륙 준비"
 			s.hint="평지 위에서 %s 로 멈추고  %s 로 기어를 내리세요"%[s.key("brake"),s.key("gear")]
 			s.progress=.55*f.gear+.45*clampf(1.-f.speed/25.,0.,1.)
 			pass_stage=f.gear>.98 and f.speed<3.
-		8:
+		11:
 			s.objective=prefix+"안전 착륙"
 			s.hint="가속 없이 %s 을 길게 눌러 착륙하세요"%s.key("down")
 			if f.gear<.8:

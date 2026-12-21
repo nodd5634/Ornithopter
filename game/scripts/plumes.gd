@@ -159,7 +159,7 @@ func consume(e: Dictionary, s: Session, cam: Rig) -> void:
 			if e.kind=="gun":
 				cam.bump(.062)
 				_flash(p,.88,4.)
-		"launch","hunter":
+		"launch","hunter","lob":
 			_flash(p,2.7,7.)
 			cam.bump(.35)
 			_add(p,v*11.,GLOW,5.,-.51,.136,PALE,.91)
@@ -171,7 +171,7 @@ func consume(e: Dictionary, s: Session, cam: Rig) -> void:
 			_add(p,v*7.,GLOW,1.24,-.25,.108,Color(.24,.87,1.),.83)
 		"trail":
 			_add(p,-v*.017+_random(.67,.67,.67),DUST,.91,3.9,rng.randf_range(.76,1.64),Color(.57,.519,.38),.62)
-		"spark","hit","absorb":
+		"spark","hit","absorb","fracture":
 			var cold: bool=e.kind=="absorb"
 			var tint := Color(.16,.68,.91) if cold else HOT
 			_add(p,Vector3.ZERO,GLOW,3.1,1.,.21,tint)
