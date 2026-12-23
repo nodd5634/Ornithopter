@@ -18,6 +18,7 @@ $Results = (Resolve-Path -LiteralPath $Results).Path
 if (-not (Test-Path -LiteralPath $Godot)) { throw "Supply Godot 4.6.3 with -Godot <absolute path>" }
 $Tests = @(
     @{Name="physics"},
+    @{Name="environment"},
     @{Name="allocation"},
     @{Name="systems"},
     @{Name="drivetrain"},

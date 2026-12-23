@@ -432,6 +432,8 @@ func _process(dt: float) -> void:
 		sites.animate(dt,run.hour)
 		landscape.track(f.pos)
 		landscape.set_day(run.hour,run.storm)
+		var wash := (1.-smoothstep(2.,32.,f.height))*clampf(f.lift_fraction,0.,1.)
+		landscape.blow(f.wind,run.storm,f.pos,wash,dt)
 		model.metal.set_shader_parameter("solar_dir",landscape.sun_vector)
 		model.metal.set_shader_parameter("solar_power",.18+.82*smoothstep(-.07,.21,landscape.sun_vector.y)*(1.-.76*run.storm))
 		rocks.track(f.pos)

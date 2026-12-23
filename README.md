@@ -1,6 +1,8 @@
 # PROJECT ORNITHOPTER
 
-**v0.12.0 · Windows x64 프리릴리스**
+**v0.12.1 · Windows x64 통합 개발판**
+
+시우의 2.3 소스 중 하늘·지형·조명과 와류선 개선을 현재 8익 비행·정비 시스템에 통합했습니다. 계통이 달라 전체 소스를 덮어쓰지 않았습니다. [통합 검토와 남은 작업](docs/SIWOO_2.3_REVIEW.md)을 참고하세요. 로컬 실행본은 `dist/siwoo-0.12.1/Ornithopter/Ornithopter.exe`, 패키지는 같은 폴더의 `PROJECT_ORNITHOPTER_Windows.zip`입니다. 아래 GitHub 다운로드와 기존 이미지는 v0.12.0 배포 기록입니다.
 
 사막 행성을 비행하는 오프라인 한국어 싱글플레이 시뮬레이터입니다. S–08 케스트럴은 좌우 앞뒤에 위아래 한 쌍씩 총 8개의 날개가 있습니다.
 
