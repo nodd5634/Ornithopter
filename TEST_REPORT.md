@@ -12,6 +12,16 @@ Windows release `tools/check_windows.ps1` 17개 QHD 내부 화면과 추가 `too
 
 아래 v0.12.1과 v0.12.0의 수치·미검증 항목은 해당 주기의 기록이다.
 
+### v0.13.0 최종 배포·장시간 계측
+
+`tools/measure_windows.ps1`로 실제 Windows release 빌드를 **602.002초** 실행했다. 높음, 100% 배율, 120 FPS 제한, 1280×720 비표시 창의 **2560×1440 내부 렌더링**, 2× MSAA/SMAA, Dummy 오디오다. 로그의 RENDER TARGET 줄로 실제 배율/크기/preset/cap를 확인했다. 12회 시점/날씨/시간 조건 전환이 있는 tour 경로에서 46.93 km, 72,243프레임, 평균 **120.00 FPS**, 중앙 8.328 ms, p95 8.546 ms, p99 8.726 ms, 최대 9.886 ms였다. 33.34/100 ms 초과는 각각 0회. 최저 지상고 386.76 m, 종료 내구도 100%, 사망 false. 최대 상주 762.94 MiB, Godot 그래픽 할당 660.77 MiB. JSON/CSV/로그는 `artifacts/full-integration/endurance/`에 있다.
+
+120 제한을 충족한 이 환경/경로의 결과이며 무제한 최대 성능, 모든 장면, 다른 GPU 또는 네이티브 QHD 모니터를 보장하지 않는다. 이전 날짜의 30초 표본과 통제된 A/B 비교가 아니므로 차이를 통합의 인과적 성능 향상으로 해석하지 않는다.
+
+`tools/build_windows.ps1 -SkipTests`로 이미 통과한 537개 검사 뒤 최종 import/export/package/바로가기 경로를 실제 실행했다. 빌드 로그에 오류/경고 없음. 최종 PCK SHA-256 `cc9076633b34a4d9cb8478c74265ed2b546c79580a490123dd1e40e60449e8e1`가 602초 계측에 사용한 PCK와 일치한다. ZIP 10개 항목의 새 압축 해제 해시를 대조했다. 최종 ZIP SHA-256 `3accf9593212e9522586c24f798df037cc35dc546dea80c36f179cc94aec2968`. 이전 릴리스 ZIP은 artifacts/previous/Ornithopter-0.12.0.zip에 보존했고 GitHub 제공 체크섬과 일치한다.
+
+최종 ZIP의 새 압축 해제본 `.work/verify-df7345f9e69f4c2b9ecfa3f490e683fc/Ornithopter`에서 메뉴, 꼬리 10% 손상 진단/정비 항목, 입력 설정, 두 날개 파손 상태의 근접 잔상 화면을 실제 실행했다. 네 화면 모두 QHD 캡처와 정상 종료를 확인했으며 로그에 오류/경고가 없다. 꼬리 화면에서 BODY 13개 목록, 올바른 꼬리 선택·상태·위치 표시를 직접 확인했다. 총 화면 확인은 28개다. 실제 패드 진동/스피커 청감과 수동 조종 평가는 미확인이다.
+
 ## 2026-12-23 · v0.12.1 환경 통합 검증
 
 Godot 4.6.3 Forward+ / Windows / RTX 4060 Laptop. 로그와 이미지는 `artifacts/siwoo-2.3/`. 시우 원본의 414개 검사는 직접 재현한 것으로 세지 않는다.
