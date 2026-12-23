@@ -30,7 +30,7 @@ func init(terrain: Planet) -> void:
 	radius.resize(COUNT)
 	for i in COUNT:
 		var u := float(i)/COUNT
-		radius[i]=(24.+3.7*sin(u*4.8))*lerpf(1.,.14,smoothstep(.58,1.,u))
+		radius[i]=(37.+3.*sin(u*4.8))*lerpf(.86,1.,smoothstep(0.,.1,u))*lerpf(1.,.14,smoothstep(.58,1.,u))
 
 func wake(s, site:=Vector3.INF, force:=false) -> void:
 	if active and not force:
@@ -58,9 +58,11 @@ func wake(s, site:=Vector3.INF, force:=false) -> void:
 func _path(t: float) -> Vector3:
 	var elapsed:=t-7.85
 	var p:=origin+direction*elapsed*travel+cross_axis*(20.*sin(elapsed*.72))
-	var arch := sin(clampf((t-3.35)/9.1,0.,1.)*PI)
+	# A soft floor under the sine: a hard clamp would fold the body where it starts to rise.
+	var swing := sin(clampf((t-3.35)/9.1,-.4,1.4)*PI)
+	var arch := .5*(swing+sqrt(swing*swing+.02))
 	var base:=lerpf(world.ground(p),ground_plane,arch*.91)
-	p.y=base-32.+arch*186.
+	p.y=base-62.+arch*262.
 	return p
 
 func tick(s, dt: float) -> void:
@@ -79,7 +81,7 @@ func tick(s, dt: float) -> void:
 		next=s.time+72.+fmod(s.time*1.77,39.)
 		return
 	threat=smoothstep(0.,2.,clock)*(1.-smoothstep(16.42,21.3,clock))
-	wake_amp=threat*(1.-smoothstep(24.,69.,head_pos.y-world.ground(head_pos)))
+	wake_amp=threat*(1.-smoothstep(30.,84.,head_pos.y-world.ground(head_pos)))
 	for i in COUNT+1:
 		centerline[i]=_path(clock-i*LAG)
 	head_pos=centerline[0]

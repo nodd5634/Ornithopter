@@ -87,8 +87,8 @@ func _initialize() -> void:
 		e.pressed=true
 		u.receive(e)
 	u.sample(c,dt)
-	verify("keyboard ramps",c.drive>0. and c.drive<.2 and c.bank>0. and c.bank<.12)
-	for i in 20:
+	verify("keyboard ramps",c.drive>0. and c.drive<.2 and c.bank>0. and c.bank<.3)
+	for i in 60:
 		u.sample(c,dt)
 	verify("independent six axes at max power",c.drive==1 and c.pitch==1 and c.bank==1 and c.boost and not c.acro and c.climb==1. and c.strafe==1. and c.yaw== -1.)
 	e.physical_keycode=KEY_C

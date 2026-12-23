@@ -5,13 +5,14 @@ const Kit = preload("res://scripts/fabricator.gd")
 const Session = preload("res://scripts/sortie.gd")
 const Course = preload("res://scripts/course.gd")
 const BEAST = preload("res://shaders/beast.gdshader")
-const RIND := Color("69412a")
-const CRUST := Color("9d714a")
-const ROCK := Color("744e36")
-const DARK := Color("281713")
-const BONES := Color("d3a16a")
-const HOT := Color("da5424")
-var beast: Array[MeshInstance3D]=[]
+const RIND := Color("6a5341")
+const CRUST := Color("97795a")
+const ROCK := Color("7a614b")
+const DARK := Color("2a1d16")
+const BONES := Color("b89d76")
+var trunk: MeshInstance3D
+var hide_mat := ShaderMaterial.new()
+var spine: Array[Vector4]=[]
 var head: MeshInstance3D
 var body := Node3D.new()
 var mat := ShaderMaterial.new()
@@ -24,14 +25,16 @@ func create(grain: Texture2D, surface: ShaderMaterial, metal: ShaderMaterial) ->
 	mat.shader=BEAST
 	mat.set_shader_parameter("grain",grain)
 	add_child(body)
-	var segment_mesh := _segment()
-	for i in Burrow.COUNT:
-		var part:=MeshInstance3D.new()
-		part.mesh=segment_mesh
-		part.material_override=mat
-		part.name="Carapace_%02d"%i
-		body.add_child(part)
-		beast.append(part)
+	hide_mat.shader=BEAST
+	hide_mat.set_shader_parameter("grain",grain)
+	hide_mat.set_shader_parameter("skinned",true)
+	trunk=MeshInstance3D.new()
+	trunk.name="Trunk"
+	trunk.mesh=_trunk()
+	trunk.material_override=hide_mat
+	trunk.custom_aabb=AABB(Vector3(-50000,-1000,-50000),Vector3(100000,12000,100000))
+	body.add_child(trunk)
+	spine.resize(Burrow.COUNT+1)
 	head=_crown().install(body,mat,"Siphon")
 	body.visible=false
 	var relay:=_gate()
@@ -44,52 +47,59 @@ func create(grain: Texture2D, surface: ShaderMaterial, metal: ShaderMaterial) ->
 		item.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		item.visible=false
 
-func _segment() -> ArrayMesh:
-	var k := Kit.new()
-	k.tube(Vector3.BACK*.78,Vector3.FORWARD*.77,.85,DARK,26,.82)
-	for j in range(3):
-		var z := -.52+.42*j
-		k.tube(Vector3.BACK*z,Vector3.BACK*(z+.37),.86,ROCK if j%2 else RIND,24,.961,false)
-	for i in 22:
-		var a:=TAU*i/22.
-		var rot:=Basis(Vector3.BACK,a)
-		var pts := PackedVector3Array()
-		for p in [Vector3(-.109,.874,-.57),Vector3(.09,.874,-.565),Vector3(.139,1.008,.266),Vector3(.072,1.015,.746),Vector3(-.086,1.003,.564),Vector3(-.126,.99,.37)]:
-			pts.append(rot*p)
-		k.extrude(pts,rot*Vector3.UP*.084,CRUST if i%4 else RIND,DARK)
-		var root:=rot*Vector3(0,1.04,.11)
-		if i%2==0:
-			k.tube(root,rot*Vector3(.014,1.254,.942),.069,ROCK,6,.006)
-		k.tube(rot*Vector3(.125,1.006,.15),rot*Vector3(.111,1.031,.61),.027,RIND,5,.031)
-	return k.mesh()
+## A unit tube; beast.gdshader bends it along the centreline each frame.
+func _trunk() -> ArrayMesh:
+	const RINGS := 190
+	const SIDES := 36
+	var points := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	for i in RINGS+1:
+		for j in SIDES+1:
+			var a := TAU*j/SIDES
+			points.append(Vector3(cos(a),sin(a),float(i)/RINGS))
+			normals.append(Vector3(cos(a),sin(a),0.))
+			uvs.append(Vector2(float(j)/SIDES,float(i)/RINGS))
+			if i<RINGS and j<SIDES:
+				var n := i*(SIDES+1)+j
+				indices.append_array([n,n+1,n+SIDES+1,n+SIDES+1,n+1,n+SIDES+2])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX]=points
+	arrays[Mesh.ARRAY_NORMAL]=normals
+	arrays[Mesh.ARRAY_TEX_UV]=uvs
+	arrays[Mesh.ARRAY_INDEX]=indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	return mesh
 
+## Muzzle, in body radii, facing -Z: a rolled lip, sieve rows raked into a dark
+## throat, and low overlapping plates that shield the seam behind the lip.
 func _crown() -> Kit:
 	var k:=Kit.new()
-	k.tube(Vector3.BACK*.44,Vector3.FORWARD*.734,1.015,RIND,36,1.201)
-	k.tube(Vector3.FORWARD*.71,Vector3.FORWARD*.763,1.12,DARK,42)
-	k.tube(Vector3.FORWARD*.764,Vector3.FORWARD*.787,.75,Color("170c0b"),36)
-	for row in 4:
-		var count:=22+row*11
+	# Blunt, rounded muzzle: swelling neck, rolled lip, then the drop into the throat.
+	var profile := [Vector2(-.35,.96),Vector2(-.05,1.035),Vector2(.2,1.08),Vector2(.42,1.07),Vector2(.6,1.0),Vector2(.74,.9),Vector2(.82,.79),Vector2(.80,.71),Vector2(.68,.66)]
+	for i in range(1,profile.size()):
+		var a: Vector2=profile[i-1]
+		var b: Vector2=profile[i]
+		k.tube(Vector3.FORWARD*a.x,Vector3.FORWARD*b.x,a.y,RIND if i<6 else ROCK,64,b.y,false)
+	k.tube(Vector3.FORWARD*.30,Vector3.FORWARD*.32,.69,Color("0c0705"),48)
+	k.tube(Vector3.FORWARD*.68,Vector3.FORWARD*.3,.66,Color("160d09"),48,.62,false)
+	for row in 7:
+		var count:=54-row*4
 		for j in count:
-			var a:=TAU*j/count+.165*row
-			var normal:=Vector3(cos(a),sin(a),0)
-			var crosswise:=Vector3(-sin(a),cos(a),0)
-			var r:=.42+row*.186
-			var start:=normal*r+Vector3.FORWARD*(.8+.038*row)
-			var end:=start-normal*(.22+.091*cos(j*1.196))+crosswise*.053+Vector3.FORWARD*(.092+.048*row)
-			k.tube(start,end,.029+.004*row,BONES if j%3 else CRUST,5,.002)
-	for j in 8:
-		var rot:=Basis(Vector3.BACK,TAU*j/8.)
-		var pts := PackedVector3Array()
-		for p in [Vector3(-.31,1.033,.13),Vector3(.34,1.033,.134),Vector3(.398,1.163,-.65),Vector3(.246,1.15,-1.02),Vector3(.0,.97,-1.48),Vector3(-.303,1.174,-.97),Vector3(-.421,1.121,-.64)]:
-			pts.append(rot*p)
-		k.extrude(pts,rot*Vector3.UP*.214,CRUST,RIND)
-		k.tube(rot*Vector3(.0,1.36,-.43),rot*Vector3(.0,1.236,-1.33),.154,ROCK,7,.022)
-		k.tube(rot*Vector3(.06,1.16,.354),rot*Vector3(.0,1.42,-.536),.124,ROCK,6,.042)
-		k.lamp(2.07)
-		k.tube(rot*Vector3(.306,1.01,-.646),rot*Vector3(.428,1.074,-.849),.042,HOT,7)
-		k.coat(.11,.82)
-	k.rim(Vector3.FORWARD*.789,Vector3.FORWARD,.264,.043,Color("7c3119"),28)
+			var a:=TAU*j/count+.41*row
+			var n:=Vector3(cos(a),sin(a),0)
+			var cross_dir:=Vector3(-n.y,n.x,0)
+			var r:=.76-row*.035
+			var root:=n*r+Vector3.FORWARD*(.79-.055*row)
+			var size:=.17+.028*row+.04*sin(j*2.4+row)
+			var bend:=root-n*size*.45+Vector3.FORWARD*(.10-.02*row)+cross_dir*.02*sin(j*1.7)
+			var end:=root-n*size-Vector3.FORWARD*.03+cross_dir*.035*sin(j*1.7)
+			var ink:=BONES if (j+row)%4 else CRUST
+			k.tube(root,bend,.0165,ink,5,.011)
+			k.tube(bend,end,.011,ink,5,.0015)
 	return k
 
 func _gate() -> Kit:
@@ -109,21 +119,14 @@ func render(s: Session) -> void:
 	var worm:=s.worm
 	body.visible=worm!=null and worm.active
 	if body.visible:
-		var prev:=Vector3.UP
-		for i in Burrow.COUNT:
-			var part:=beast[i]
-			var a:=worm.centerline[i]
-			var b:=worm.centerline[i+1]
-			var d:=(a-b).normalized()
-			var z:=d.length_squared()
-			if z<.01:
-				continue
-			var orient:=Basis.looking_at(d,prev if absf(prev.dot(d))<.99 else Vector3.RIGHT)
-			prev=orient.y
-			var r:=worm.radius[i]
-			part.transform=Transform3D(orient*Basis(Vector3.BACK,i*.084+sin(worm.clock*.96-i*.11)*.098)*Basis.from_scale(Vector3(r,r,a.distance_to(b)*1.25)),a.lerp(b,.5))
-			if i==0:
-				head.transform=Transform3D(orient*Basis.from_scale(Vector3.ONE*23.8),a)
+		for i in Burrow.COUNT+1:
+			var at:=worm.centerline[i]
+			spine[i]=Vector4(at.x,at.y,at.z,worm.radius[mini(i,Burrow.COUNT-1)])
+		hide_mat.set_shader_parameter("spine",spine)
+		hide_mat.set_shader_parameter("side_axis",worm.cross_axis)
+		var heading:=worm.centerline[0]-worm.centerline[1]
+		if heading.length_squared()>.01:
+			head.transform=Transform3D(Basis.looking_at(heading.normalized(),worm.cross_axis)*Basis(Vector3.BACK,sin(worm.clock*.9)*.12)*Basis.from_scale(Vector3.ONE*worm.radius[0]*1.03),worm.centerline[0])
 		terrain.set_shader_parameter("burrow",Vector4(worm.head_pos.x,0,worm.head_pos.z,worm.wake_amp))
 		terrain.set_shader_parameter("worm_dir",Vector2(worm.direction.x,worm.direction.z))
 	else:

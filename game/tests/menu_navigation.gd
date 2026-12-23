@@ -62,6 +62,7 @@ func _check() -> void:
 	key(KEY_DOWN)
 	key(KEY_DOWN)
 	key(KEY_DOWN)
+	key(KEY_DOWN) # The new assist preset precedes the original flight options.
 	key(KEY_LEFT)
 	check(menu.tab==1 and menu.pending_opts.bank_limit==67,"bank limit changes")
 	key(KEY_DOWN)

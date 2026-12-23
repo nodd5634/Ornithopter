@@ -9,9 +9,11 @@ const FIRE := 1
 const SPARK := 2
 const GLOW := 3
 const FRAGMENT := 4
-const POOL := 672
-const SAND := Color(.61,.325,.122)
-const HAZE := Color(.69,.443,.187)
+const POOL := 1200
+const SAND := Color(.62,.42,.265)
+const HAZE := Color(.72,.53,.36)
+## Sunlit airborne sand, paler than the ground so a plume reads against the dunes.
+const CLOUD := Color(.88,.685,.515)
 const ASH := Color(.092,.073,.057)
 const HOT := Color(1.,.337,.047)
 const PALE := Color(1.,.787,.381)
@@ -31,10 +33,22 @@ class Puff:
 	var strength := 1.
 	var shape := 0.
 	var hidden := false
+	## Lies along its own motion instead of keeping a fixed angle on screen.
+	var flow := false
+	## Raised by the wing wash, as opposed to wind, damage or the burrower.
+	var skirt := false
+	var wide := 1.
+	var alpha := 0.
 
 var active: Array[Puff]=[]
 var free_list: Array[Puff]=[]
+## Drawn far to near in two layers, so the machine sits inside the dust and not
+## always in front of or behind all of it.
 var mm := MultiMesh.new()
+var fore := MultiMesh.new()
+var paints: Array[ShaderMaterial] = []
+var shown: Array[Puff] = []
+var order := PackedInt64Array()
 var world: Planet
 var rng := RandomNumberGenerator.new()
 var amount := 1.
@@ -43,29 +57,38 @@ var ambient_budget := 0.
 var drift_budget := 0.
 var smoke_budget := 0.
 var worm_budget := 0.
+var grounded := false
+var wash := 0.
+var part_budget := PackedFloat32Array([0.,0.,0.,0.,0.,0.])
+const Burrow = preload("res://scripts/burrow.gd")
+const WingDrive = preload("res://scripts/wing_drive.gd")
+const Flight = preload("res://scripts/flight.gd")
+const TAIL_POINT := Vector3(0.,1.2,7.6)
 var light_nodes: Array[OmniLight3D]=[]
-var brightness := 1.
 
 func create(p: Planet, grain: Texture2D) -> void:
 	world=p
 	rng.seed=18764
 	var mesh := QuadMesh.new()
 	mesh.size=Vector2.ONE
-	mm.mesh=mesh
-	mm.transform_format=MultiMesh.TRANSFORM_3D
-	mm.use_colors=true
-	mm.use_custom_data=true
-	mm.instance_count=POOL
-	mm.visible_instance_count=0
-	var n := MultiMeshInstance3D.new()
-	n.multimesh=mm
-	n.custom_aabb=AABB(Vector3(-50000,-1000,-50000),Vector3(100000,12000,100000))
-	n.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var paint := ShaderMaterial.new()
-	paint.shader=DUST_SHADER
-	paint.set_shader_parameter("grain",grain)
-	n.material_override=paint
-	add_child(n)
+	for layer in [mm,fore]:
+		layer.mesh=mesh
+		layer.transform_format=MultiMesh.TRANSFORM_3D
+		layer.use_colors=true
+		layer.use_custom_data=true
+		layer.instance_count=POOL
+		layer.visible_instance_count=0
+		var n := MultiMeshInstance3D.new()
+		n.multimesh=layer
+		n.custom_aabb=AABB(Vector3(-50000,-1000,-50000),Vector3(100000,12000,100000))
+		n.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var paint := ShaderMaterial.new()
+		paint.shader=DUST_SHADER
+		paint.set_shader_parameter("grain",grain)
+		paint.render_priority=-1 if layer==mm else 1
+		n.material_override=paint
+		paints.append(paint)
+		add_child(n)
 	for i in POOL:
 		free_list.append(Puff.new())
 	for i in 5:
@@ -81,9 +104,17 @@ func reset() -> void:
 	free_list.append_array(active)
 	active.clear()
 	mm.visible_instance_count=0
+	fore.visible_instance_count=0
 	for light in light_nodes:
 		light.visible=false
 		light.light_energy=0
+
+## The same key light and sky fill the ground gets.
+func relight(direction: Vector3, key: Color, fill: Color) -> void:
+	for paint in paints:
+		paint.set_shader_parameter("sun_dir",direction)
+		paint.set_shader_parameter("sun_light",Vector3(key.r,key.g,key.b))
+		paint.set_shader_parameter("sky_light",Vector3(fill.r,fill.g,fill.b))
 
 func _flash(p: Vector3, intensity: float, radius: float, color:=Color("ffb04a")) -> void:
 	var light:=light_nodes[0]
@@ -99,7 +130,7 @@ func _flash(p: Vector3, intensity: float, radius: float, color:=Color("ffb04a"))
 func _random(sx: float,sy: float,sz: float) -> Vector3:
 	return Vector3(rng.randf_range(-sx,sx),rng.randf_range(-sy,sy),rng.randf_range(-sz,sz))
 
-func _add(p: Vector3, v: Vector3, kind: int, sz: float, growth: float, ttl: float, color: Color, opacity:=1., g:=0., stretch:=1., bearing:=INF) -> void:
+func _add(p: Vector3, v: Vector3, kind: int, sz: float, growth: float, ttl: float, color: Color, opacity:=1., g:=0., stretch:=1., flow:=false) -> void:
 	if free_list.is_empty():
 		return
 	var q: Puff=free_list.pop_back()
@@ -114,8 +145,10 @@ func _add(p: Vector3, v: Vector3, kind: int, sz: float, growth: float, ttl: floa
 	q.tint=color
 	q.strength=opacity
 	q.gravity=g
-	q.angle=rng.randf_range(0.,TAU) if is_inf(bearing) else bearing
-	q.spin=rng.randf_range(-1.,1.) if is_inf(bearing) else 0.
+	q.flow=flow
+	q.skirt=false
+	q.angle=rng.randf_range(0.,TAU)
+	q.spin=0. if flow else rng.randf_range(-.4,.4)
 	q.shape=rng.randf()*4.
 	active.append(q)
 
@@ -194,53 +227,121 @@ func consume(e: Dictionary, s: Session, cam: Rig) -> void:
 			_dust_ring(p,minf(21.,4.5+power*.55),29.)
 			cam.bump(minf(.98,power*.037))
 		"breach":
-			_dust_ring(p,76.,92.)
-			cam.bump(minf(.86,100./maxf(distance,2.)))
+			_dust_ring(p,120.,120.)
+			# A wall of sand is thrown up with the body and hangs before it falls.
+			for i in ceili(230*amount):
+				var a := rng.randf()*TAU
+				var d := Vector3(cos(a),0,sin(a))
+				var at := p+d*rng.randf_range(12.,44.)
+				at.y=world.ground(at)+rng.randf_range(0.,9.)
+				var lift := rng.randf_range(14.,74.)*power
+				_add(at,d*rng.randf_range(5.,24.)+Vector3.UP*lift+v*9.,DUST,rng.randf_range(14.,32.),rng.randf_range(38.,72.),rng.randf_range(3.,6.4),SAND.lerp(CLOUD,rng.randf_range(0.,.5)),.9,rng.randf_range(8.,15.))
+			cam.bump(minf(1.3,210./maxf(distance,2.)))
+
+## Where the body crosses the sand: xyz and radius for each entry or exit.
+func _surface_gates(worm) -> Array[Vector4]:
+	var out: Array[Vector4]=[]
+	var above := false
+	for i in Burrow.COUNT:
+		var c: Vector3=worm.centerline[i]
+		var now := c.y>world.ground(c)
+		if i>0 and now!=above:
+			out.append(Vector4(c.x,c.y,c.z,worm.radius[i]))
+		above=now
+	return out
 
 func _atmosphere(dt: float,s: Session,cam: Rig) -> void:
 	var f := s.f
-	brightness=.21+.79*smoothstep(-.03,.25,cos((s.hour-12.)*PI/12.))
-	var proximity := 1.-smoothstep(2.,26.,f.height)
-	var wash := proximity*clampf(f.lift_fraction*.83+f.speed*.01+f.freq*.064,0.,1.47)
+	# Downwash reaches the full 30 m the manual promises, thinning gradually.
+	var proximity := pow(1.-smoothstep(2.,32.,f.height),.7)
+	wash = proximity*clampf(f.lift_fraction*.83+f.speed*.01+f.freq*.064,0.,1.47)
+	if grounded and not f.on_ground and not f.dead:
+		# Lift-off: the first full strokes blow a ring of sand clear of the skids.
+		_dust_ring(f.pos,26.,46.)
+		cam.bump(.34)
+	grounded=f.on_ground
 	if wash>.035:
-		near_budget+=dt*61.*wash*amount
+		near_budget+=dt*92.*wash*amount
+		var on_pad:=f.pos.distance_to(world.site_pos(world.closest_site(f.pos)))<30.
+		var thick:=proximity*(.45 if on_pad else 1.)
 		while near_budget>=1.:
 			near_budget-=1.
 			var a:=rng.randf()*TAU
 			var d:=Vector3(cos(a),0,sin(a))
-			var p:=f.pos+d*rng.randf_range(1.71,9.4)
-			p.y=world.ground(p)+.48
-			var on_pad:=f.pos.distance_to(world.site_pos(world.closest_site(p)))<30.
-			var v:=d*rng.randf_range(7.,17.)+f.vel*.126+f.wind*.4+Vector3.UP*rng.randf_range(1.,3.5)
-			_add(p,v,DUST,rng.randf_range(.84,3.52),8.6,rng.randf_range(.66,1.82),HAZE,(.25 if on_pad else .53)*proximity,1.21)
+			# The jet spreads as it falls, meets the sand and runs outward along it.
+			var foot:=4.+f.height*.38
+			var p:=f.pos+d*foot*rng.randf_range(.75,1.7)
+			p.y=world.ground(p)+rng.randf_range(.2,.9)
+			var out:=d*rng.randf_range(13.,25.)*(.55+.45*proximity)
+			var roll:=rng.randf()
+			if roll<.42:
+				# Grains skimming the surface: long, thin and quick.
+				_add(p,out*1.45+f.wind*.3,DUST,rng.randf_range(3.,6.),7.,rng.randf_range(.45,.95),SAND.lerp(CLOUD,.55),.5*thick,0.,.13,true)
+			else:
+				# Behind them the slowed front rolls up and leans downwind.
+				_add(p,out+f.vel*.1+f.wind*.4+Vector3.UP*rng.randf_range(.4,2.2),DUST,rng.randf_range(3.,6.5),rng.randf_range(14.,24.),rng.randf_range(1.6,3.4),SAND.lerp(CLOUD,rng.randf_range(.2,.7)),.42*thick,rng.randf_range(-1.5,-.3),rng.randf_range(.55,.9))
+			if not active.is_empty():
+				active.back().skirt=true
 	if f.health<63. and not f.dead:
 		smoke_budget+=dt*18.*amount
 		while smoke_budget>=1.:
 			smoke_budget-=1.
 			_add(f.pos+f.axes.z*2.38+f.axes.y,_random(.64,.66,.82)+Vector3.UP*3.+f.vel*.37,DUST,.86,3.4,2.1,ASH,.8)
+	# Damaged drives and tail trail smoke from where they are; wrecked ones spark.
+	if not f.dead:
+		for i in 5:
+			var part := i if i<4 else Flight.TAIL
+			var wear := 1.-f.component_health(part)
+			if wear<.3:
+				continue
+			part_budget[i]+=dt*amount*(5.+wear*15.)
+			var origin := f.pos+f.axes*(WingDrive.mount(i) if i<4 else TAIL_POINT)
+			while part_budget[i]>=1.:
+				part_budget[i]-=1.
+				_add(origin+_random(.3,.2,.3),_random(.5,.5,.5)+Vector3.UP*2.4+f.vel*.42,DUST,.55+wear*.5,2.6+wear*1.6,1.5+wear,ASH,.55+.3*wear)
+				if wear>.65 and rng.randf()<.35:
+					_add(origin,_random(5.,4.,5.)+f.vel*.6,SPARK,.22,.1,.42,PALE if rng.randf()<.5 else HOT,1.,12.,.4)
 	if s.worm!=null and s.worm.threat>.01:
-		worm_budget+=dt*amount*56.
+		worm_budget+=dt*amount*120.
+		var gates := _surface_gates(s.worm)
 		while worm_budget>=1.:
 			worm_budget-=1.
-			var p: Vector3=s.worm.head_pos+_random(19.,0.,19.)
-			p.y=world.ground(p)+rng.randf_range(.5,12.)
-			_add(p,_random(22.,21.,22.)+Vector3.UP*11.,DUST,7.,28.,2.22,SAND,.67,7.)
+			if gates.is_empty():
+				# Still below: the sand boils and drifts along the moving ridge.
+				var p: Vector3=s.worm.head_pos+_random(34.,0.,34.)
+				p.y=world.ground(p)+rng.randf_range(.5,8.)
+				_add(p,_random(14.,6.,14.)+Vector3.UP*8.,DUST,12.,34.,2.6,SAND.lerp(CLOUD,.35),.62,4.)
+				continue
+			var gate: Vector4=gates[rng.randi()%gates.size()]
+			var a := rng.randf()*TAU
+			var d := Vector3(cos(a),0,sin(a))
+			var at := Vector3(gate.x,0,gate.z)+d*gate.w*rng.randf_range(.8,1.25)
+			at.y=world.ground(at)+rng.randf_range(0.,7.)
+			_add(at,d*rng.randf_range(6.,20.)+Vector3.UP*rng.randf_range(6.,26.),DUST,rng.randf_range(16.,30.),rng.randf_range(34.,58.),rng.randf_range(1.9,3.8),SAND.lerp(CLOUD,rng.randf_range(0.,.5)),.86,7.)
+			if rng.randf()<.45:
+				# Sand sheeting off the raised back.
+				var n: int=rng.randi_range(1,Burrow.COUNT*2/3)
+				var c: Vector3=s.worm.centerline[n]
+				if c.y>world.ground(c)+20.:
+					_add(c+_random(.8,-.5,.8)*s.worm.radius[n],Vector3.DOWN*6.+_random(4.,2.,4.),DUST,9.,18.,2.4,SAND.lerp(CLOUD,.35),.5,17.,1.7)
 	var wind_factor := s.storm
-	ambient_budget+=dt*(6.+wind_factor*136.)*amount
+	ambient_budget+=dt*(9.+wind_factor*330.)*amount
 	while ambient_budget>=1.:
 		ambient_budget-=1.
-		var at:=cam.position-cam.basis.z*rng.randf_range(4.,62.)+cam.basis.x*rng.randf_range(-39.,39.)+cam.basis.y*rng.randf_range(-18.,18.)
-		var size:=rng.randf_range(.049,.18)*(1.+wind_factor)
-		_add(at,f.wind*.91+_random(3.,5.,3.)+f.vel*.27,FRAGMENT,size,.03,rng.randf_range(.51,1.2),HAZE,.35+.43*wind_factor,0.,.29,.17)
+		# Single grains near the lens. They streak with the air rushing past it.
+		var at:=cam.position-cam.basis.z*rng.randf_range(9.,40.)+cam.basis.x*rng.randf_range(-28.,28.)+cam.basis.y*rng.randf_range(-14.,14.)+f.vel*.25
+		_add(at,f.wind*.95+_random(2.,2.,2.),FRAGMENT,rng.randf_range(.022,.042)*(1.+.4*wind_factor),0.,rng.randf_range(.5,1.1),CLOUD,.18+.5*wind_factor,0.,1.,true)
 	if f.height<416. or wind_factor>.12:
-		drift_budget+=dt*(6.4+wind_factor*18.)*amount
+		drift_budget+=dt*(7.+wind_factor*30.)*amount
 		while drift_budget>=1.:
 			drift_budget-=1.
-			var p:=f.pos+_random(204.,0.,204.)
-			p.y=world.ground(p)+rng.randf_range(.76,6.)
-			if wind_factor>.2 and rng.randf()<.73:
-				p=cam.position-cam.basis.z*rng.randf_range(26.,119.)+_random(112.,48.,86.)
-			_add(p,f.wind*1.55,DUST,26.+wind_factor*33.,24.,rng.randf_range(2.1,4.3),HAZE,.123+.39*wind_factor,.0,.14+wind_factor*.69,.042)
+			# Sheets of blown sand, long downwind, hugging the ground; a storm lifts them.
+			var p:=cam.position-cam.basis.z*rng.randf_range(30.,210.)*Vector3(1.,0.,1.)+_random(130.,0.,130.)+f.vel*.8
+			var lift:=rng.randf_range(.8,5.)
+			if rng.randf()<wind_factor*.6:
+				lift=rng.randf_range(6.,75.)
+			p.y=world.ground(p)+lift
+			_add(p,f.wind*1.35,DUST,rng.randf_range(26.,48.)*(1.+.7*wind_factor),22.,rng.randf_range(2.4,4.6),CLOUD.lerp(SAND,.3*(1.-wind_factor)),.13+.4*wind_factor,0.,rng.randf_range(.1,.2)+.06*wind_factor,true)
 
 func animate(s: Session, cam: Rig, dt: float) -> void:
 	for light in light_nodes:
@@ -250,7 +351,11 @@ func animate(s: Session, cam: Rig, dt: float) -> void:
 				light.visible=false
 				light.light_energy=0
 	_atmosphere(dt,s,cam)
-	var visible_count:=0
+	shown.clear()
+	order.clear()
+	var eye:=cam.global_position
+	var axes:=cam.global_basis
+	var ahead:=-axes.z
 	for j in range(active.size()-1,-1,-1):
 		var q:=active[j]
 		q.remaining-=dt
@@ -266,17 +371,51 @@ func animate(s: Session, cam: Rig, dt: float) -> void:
 		q.pos+=q.v*dt
 		q.angle+=dt*q.spin
 		var size:=maxf(.021,q.size+age*q.expand)
-		if cam.is_position_behind(q.pos):
+		var depth:=(q.pos-eye).dot(ahead)
+		if depth<.1:
 			continue
 		var fade := 1.-smoothstep(.16,1.,age)
 		if q.kind==DUST:
-			fade*=smoothstep(0.,.119,age)
-		var alpha:=fade*q.strength
-		if alpha<.002:
+			# Its shader also wears the cloud away from the edges.
+			fade=smoothstep(0.,.14,age)*(1.-smoothstep(.35,1.,age))
+		elif q.kind==FRAGMENT and q.flow:
+			fade=smoothstep(0.,.2,age)*(1.-smoothstep(.6,1.,age))
+		q.alpha=fade*q.strength
+		if q.alpha<.002:
 			continue
-		var transform3:=Transform3D(Basis.from_scale(Vector3(size,size*q.width,size)),q.pos)
-		mm.set_instance_transform(visible_count,transform3)
-		mm.set_instance_color(visible_count,q.tint*(brightness if q.kind==DUST or q.kind==FRAGMENT else 1.))
-		mm.set_instance_custom_data(visible_count,Color(alpha,q.angle,float(q.kind),q.shape))
-		visible_count+=1
-	mm.visible_instance_count=visible_count
+		q.wide=size
+		if order.size()<2048:
+			order.append(int(depth*64.)<<11|order.size())
+			shown.append(q)
+	order.sort()
+	var split:=int((s.f.pos-eye).dot(ahead)*64.)
+	var behind:=0
+	var before:=0
+	for j in range(order.size()-1,-1,-1):
+		var q:=shown[order[j]&2047]
+		var span:=q.wide
+		var height:=q.wide*q.width
+		if q.flow:
+			# Grains blur against the moving lens; sheets of dust lie along the wind.
+			var motion:=q.v-s.f.vel if q.kind==FRAGMENT else q.v
+			var x:=motion.dot(axes.x)
+			var y:=motion.dot(axes.y)
+			q.angle=atan2(y,x)
+			var across:=sqrt(x*x+y*y)
+			if q.kind==FRAGMENT:
+				span=maxf(q.wide,minf(2.2,across*.02))
+			else:
+				span=maxf(height,span*across/maxf(.01,motion.length()))
+		var layer:=mm
+		var slot:=behind
+		if order[j]>>11<split:
+			layer=fore
+			slot=before
+			before+=1
+		else:
+			behind+=1
+		layer.set_instance_transform(slot,Transform3D(Basis.from_scale(Vector3(span,height,span)),q.pos))
+		layer.set_instance_color(slot,q.tint)
+		layer.set_instance_custom_data(slot,Color(q.alpha,q.angle,float(q.kind)+minf(.98,1.-q.remaining/q.life),q.shape))
+	mm.visible_instance_count=behind
+	fore.visible_instance_count=before

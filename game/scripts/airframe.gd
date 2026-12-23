@@ -5,7 +5,9 @@ const Kit = preload("res://scripts/fabricator.gd")
 const Details = preload("res://scripts/airframe_details.gd")
 const Flight = preload("res://scripts/flight.gd")
 const HULL_SHADER = preload("res://shaders/hull.gdshader")
-const STROKE_SHADER = preload("res://shaders/stroke.gdshader")
+const VEIL_SHADER = preload("res://shaders/veil.gdshader")
+const SHADE_SHADER = preload("res://shaders/shade.gdshader")
+const SWEEP_SHADER = preload("res://shaders/sweep.gdshader")
 const ARMOUR := Color("767568")
 const SKIN := Color("979483")
 const EDGE := Color("b1ae98")
@@ -21,25 +23,40 @@ const FOIL := Color("4c5354")
 
 const Drive = preload("res://scripts/wing_drive.gd")
 const Hardware = preload("res://scripts/wing_hardware.gd")
-const GHOSTS := 3
+## The crank model turns at 4-7 Hz for its forces. The eye gets the insect-like beat:
+## the drawn stroke runs this much faster once the wings carry weight.
+const FLICKER := 3.4
+## Seconds of motion the eye blends into one image. Longer than a frame, so the
+## haze looks the same at any frame rate and never strobes between poses.
+const EXPOSURE := 1./36.
 var yokes: Array[MeshInstance3D] = []
 var cranks: Array[MeshInstance3D] = []
 var metal: ShaderMaterial
+## The same paint for blades in motion; receives every hull parameter through tint().
+var veil: ShaderMaterial
 var wings: Array[MeshInstance3D] = []
 var legs: Array[MeshInstance3D] = []
 var hull: MeshInstance3D
 var phase_clock := 0.0
 var blur := .56
-var traces: Array[MeshInstance3D] = []
+var fans: Array[MeshInstance3D] = []
+## Blended blades cast no shadow of their own; these solid twins only cast.
+var shades: Array[MeshInstance3D] = []
+var beat := PackedFloat64Array([0.,0.,2.51,2.51,0.,0.,2.51,2.51])
 const PayloadView=preload("res://scripts/payload_view.gd")
 var payload:=PayloadView.new()
 var blade_material := ShaderMaterial.new()
+var shade_material := ShaderMaterial.new()
 
 func build(texture: Texture2D) -> void:
-	blade_material.shader = STROKE_SHADER
+	blade_material.shader = SWEEP_SHADER
+	shade_material.shader = SHADE_SHADER
+	blade_material.set_shader_parameter("grain",texture)
 	metal = ShaderMaterial.new()
 	metal.shader = HULL_SHADER
-	metal.set_shader_parameter("surface_noise",texture)
+	veil = ShaderMaterial.new()
+	veil.shader = VEIL_SHADER
+	tint("surface_noise",texture)
 	var k := Kit.new()
 	var profile := PackedVector2Array([Vector2(-.51,1),Vector2(.51,1),Vector2(.94,.53),Vector2(1,-.12),Vector2(.79,-.76),Vector2(.49,-1),Vector2(-.49,-1),Vector2(-.79,-.76),Vector2(-1,-.12),Vector2(-.94,.53)])
 	k.coat(.68,.43)
@@ -87,14 +104,22 @@ func build(texture: Texture2D) -> void:
 				moving.extra_cull_margin=.88
 				rocker.add_child(moving)
 				wings.append(moving)
-				for j in GHOSTS:
-					var ghost := MeshInstance3D.new()
-					ghost.mesh=blade
-					ghost.name=tier+"_Trace_"+str(j)
-					ghost.material_override=blade_material
-					ghost.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					rocker.add_child(ghost)
-					traces.append(ghost)
+				var shade := MeshInstance3D.new()
+				shade.mesh=blade
+				shade.name=tier+"_Shade"
+				shade.material_override=shade_material
+				shade.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+				rocker.add_child(shade)
+				shades.append(shade)
+				var fan := MeshInstance3D.new()
+				fan.mesh=_sweep(s)
+				fan.name=tier+"_Sweep"
+				fan.material_override=blade_material
+				fan.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				fan.custom_aabb=AABB(Vector3(-14,-14,-3),Vector3(28,28,6))
+				fan.set_instance_shader_parameter("span_length",Drive.LENGTHS[station])
+				rocker.add_child(fan)
+				fans.append(fan)
 		for j in range(2):
 			var leg := Kit.new()
 			leg.tube(Vector3.ZERO,Vector3(s*.96,-1.51,.39),.105,STEEL,8,.072)
@@ -165,11 +190,49 @@ func _blade(i: int, s: int) -> Kit:
 	k.tube(Vector3(s*length*.937,.082,.416),Vector3(s*length*.969,.092,.487),.048,Color("ff4c27") if s<0 else Color("96ffd7"),6)
 	return k
 
+func tint(key: String, value: Variant) -> void:
+	metal.set_shader_parameter(key,value)
+	veil.set_shader_parameter(key,value)
+	if key=="solar_power":
+		blade_material.set_shader_parameter(key,value)
+
+## Two chordwise sheets across the stroke plus a blade-shaped cap at each end.
+func _sweep(s: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var quad := func(points: Array) -> void:
+		for n in [0,1,2,2,1,3]:
+			var q: Array = points[n]
+			st.set_uv(Vector2(q[0],q[1]))
+			st.set_uv2(Vector2(q[2],q[3]))
+			st.set_normal(Vector3.UP)
+			st.add_vertex(Vector3(s,0,0))
+	for i in 14:
+		var a := i/14.
+		var b := (i+1)/14.
+		for z in [-.5,.5]:
+			for j in 12:
+				quad.call([[a,j/12.,z,0.],[b,j/12.,z,0.],[a,(j+1)/12.,z,0.],[b,(j+1)/12.,z,0.]])
+		for e in [0.,1.]:
+			for j in 4:
+				var z0 := -1.+j*.5
+				quad.call([[a,e,z0,1.],[b,e,z0,1.],[a,e,z0+.5,1.],[b,e,z0+.5,1.]])
+	return st.commit()
+
+## How far the drawn beat has left the eye behind: 0 separate strokes, 1 a haze.
+func smear(f: Flight, ch: int) -> float:
+	return smoothstep(1.3,3.6,f.drive.hz[ch])*smoothstep(.03,.17,f.drive.stroke)*smoothstep(.6,.95,f.span)*minf(1.,blur*1.7)
+
+## Crank travel inside one exposure, short of a full turn.
+static func window(rate: float, dt: float) -> float:
+	return clampf(rate*TAU*maxf(EXPOSURE,dt),.6,TAU*.96)
+
 func animate(f: Flight, dt: float) -> void:
 	position = f.pos
 	basis = f.axes
 	phase_clock += dt
 	var d := f.drive
+	var shiver := 0.
 	for ch in 4:
 		yokes[ch].transform=d.yoke(ch,f.span,f.airspeed)
 		cranks[ch].rotation.x=d.phase[ch]*Drive.side(ch)
@@ -177,21 +240,51 @@ func animate(f: Flight, dt: float) -> void:
 			var layer := 1. if tier==0 else -1.
 			var index := ch*2+tier
 			var wing := wings[index]
-			wing.visible=not f.wings.blades[index].broken
-			wing.transform=d.blade_local(ch,layer,f.span)
-			wing.set_instance_shader_parameter("flex",d.flex(ch,layer,f.span))
-			var blade_speed := (.24+absf(cos(d.blade_phase[index])))*d.individual_rate(index)*d.stroke
-			for j in GHOSTS:
-				var trace := traces[index*GHOSTS+j]
-				var alpha := blur*smoothstep(.085,1.1,blade_speed)*(.172-.042*j)
-				trace.visible=wing.visible and alpha>.007 and f.span>.7
-				if trace.visible:
-					var back := -(j+1)*.0049
-					trace.transform=d.blade_local(ch,layer,f.span,back)
-					trace.set_instance_shader_parameter("flex",d.flex(ch,layer,f.span,back))
-					trace.set_instance_shader_parameter("opacity",alpha)
+			var blade: Flight.WingBank.Blade=f.wings.blades[index]
+			var intact: bool=not blade.broken
+			wing.visible=intact
+			var haze:=smear(f,ch)*smoothstep(.05,.8,blade.quality)
+			var rate:=d.individual_rate(index)*lerpf(1.,FLICKER,haze)
+			beat[index]=fposmod(beat[index]+rate*TAU*dt,TAU)
+			if haze<.02:
+				beat[index]=lerp_angle(beat[index],d.blade_phase[index],1.-exp(-dt*6.))
+			var ahead:=wrapf(beat[index]-d.blade_phase[index],-PI,PI)/(TAU*maxf(.05,d.individual_rate(index)))
+			var wear:=1.-minf(blade.health,minf(blade.hinge,blade.motor))
+			var torn:=1.-smoothstep(.45,.95,wear)*.42
+			var arc:=d.arc(ch,f.span)
+			arc=Vector2(arc.x,arc.x+(arc.y-arc.x)*blade.quality)
+			shiver+=haze*d.stroke*sin(beat[index])*.125
+			wing.transform=d.blade_local(ch,layer,f.span,ahead)
+			# A damaged crank drives its blades unevenly: a small flutter on top of the beat.
+			var flutter := wear*wear*.0022*sin(phase_clock*(29.+ch*3.)+tier*1.7)
+			wing.set_instance_shader_parameter("flex",d.flex(ch,layer,f.span,ahead)+flutter)
+			wing.set_instance_shader_parameter("wear",wear)
+			wing.set_instance_shader_parameter("smear",haze)
+			wing.material_override=veil if haze>.03 else metal
+			wing.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if haze>.03 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			var shade := shades[index]
+			# Higher up a blade shadow is thinner than a shadow texel.
+			shade.visible=intact and haze>.03 and f.height<170.
+			if shade.visible:
+				shade.transform=wing.transform
+				shade.set_instance_shader_parameter("flex",d.flex(ch,layer,f.span,ahead))
+				shade.set_instance_shader_parameter("reach",Drive.LENGTHS[ch&1]*torn)
+			var fan := fans[index]
+			fan.visible=intact and haze>.03
+			if fan.visible:
+				var turn := Drive.side(ch)*layer
+				fan.position=Vector3(Drive.side(ch)*.32,layer*Drive.GAP,0.)
+				fan.set_instance_shader_parameter("arc",arc*turn)
+				fan.set_instance_shader_parameter("mirror",layer)
+				fan.set_instance_shader_parameter("bend",-layer*.009*d.stroke)
+				fan.set_instance_shader_parameter("pitch",layer*minf(.56,d.stroke*1.73))
+				fan.set_instance_shader_parameter("window",Vector2(beat[index],window(rate,dt)))
+				fan.set_instance_shader_parameter("opacity",haze)
+				fan.set_instance_shader_parameter("cut",torn)
+	# The hull hangs from eight beating blades and trembles with them.
+	# Keep the render root on the physical hardpoints; camera shake carries vibration.
 	for i in legs.size():
 		legs[i].rotation.z = (-1. if i<2 else 1.)*(1.-smoothstep(0.,1.,f.gear))*-1.53
 		legs[i].visible = f.gear>.075
-	metal.set_shader_parameter("reactor",f.engine+.076*sin(phase_clock*45))
-	metal.set_shader_parameter("distress",1.0-f.health*.01)
+	tint("reactor",f.engine+.076*sin(phase_clock*45))
+	tint("distress",1.0-f.health*.01)

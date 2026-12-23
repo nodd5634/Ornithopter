@@ -1,10 +1,14 @@
 # PROJECT ORNITHOPTER
 
-**v0.12.0 · Windows x64 프리릴리스**
+**v0.13.0 · Windows x64 통합 개발판**
+
+시우의 2.3 기능을 기존 8익 비행·무장·정비·진단에 통합했습니다. 날개 잔상과 그림자, 잠행종, 먼지, 음향, 조종 보조와 입력 반응, 시네마틱 카메라와 불러오기 화면을 같은 소스에서 실행합니다. 편집할 파일은 `game/project.godot` 하나이며, 실행은 루트의 `오니솝터` 바로가기 또는 `dist/Ornithopter/Ornithopter.exe`입니다. 배포 ZIP은 `dist/PROJECT_ORNITHOPTER_Windows.zip`입니다. [통합 범위와 호환 처리](docs/SIWOO_2.3_REVIEW.md), [검증 결과](TEST_REPORT.md)를 참고하세요. 아래 이미지는 v0.12.0 때의 기능 예시입니다.
+
+재빌드는 PowerShell에서 `./tools/build_windows.ps1`로 진행합니다. 최초에는 Godot 4.6.3이 `.tools/godot`에 필요하며 `-Godot <실행 파일 경로>`로 따로 지정할 수도 있습니다. 이 명령은 같은 `game`을 가져와 회귀 시험·Windows 내보내기·패키징을 하고 같은 실행 경로를 갱신합니다. 이전 ZIP은 `artifacts/previous`에 보존합니다.
 
 사막 행성을 비행하는 오프라인 한국어 싱글플레이 시뮬레이터입니다. S–08 케스트럴은 좌우 앞뒤에 위아래 한 쌍씩 총 8개의 날개가 있습니다.
 
-[Windows용 다운로드](https://github.com/nodd5634/Ornithopter/releases/download/v0.12.0/PROJECT_ORNITHOPTER_Windows.zip) · [전체 조작표](docs/실행안내.txt) · [검증 결과](TEST_REPORT.md) · [알려진 문제](KNOWN_ISSUES.md) · [참고 자료](REFERENCES.md)
+[Windows용 다운로드](https://github.com/nodd5634/Ornithopter/releases/download/v0.13.0/PROJECT_ORNITHOPTER_Windows.zip) · [전체 조작표](docs/실행안내.txt) · [검증 결과](TEST_REPORT.md) · [알려진 문제](KNOWN_ISSUES.md) · [참고 자료](REFERENCES.md)
 
 ![손상된 기체의 날개별 힘과 제어 할당](https://github.com/nodd5634/Ornithopter/releases/download/v0.12.0/physics.png)
 

@@ -266,7 +266,7 @@ func _result() -> void:
 		title="공역 확보"
 	spaced(MONO,"S–08  /  FLIGHT LOG",Vector2(x,y),17,3.,ink)
 	label(HEAD,title,x-4.,y+88.,58,PARCHMENT)
-	label(HEAD,Session.MODES[s.mode]+"   ·   "+("목표 달성" if victory else s.f.last_cause),x,y+142.,24,ink)
+	label(HEAD,Session.MODES[s.mode]+"   ·   "+("목표 달성" if victory else (s.f.last_cause if s.f.last_cause!="" else "원인 미상")),x,y+142.,24,ink)
 	segment(Vector2(x,y+181),Vector2(x+660,y+181),STROKE)
 	var names:=["비행 시간","비행 거리","최고 속도","점수"]
 	var values: Array=[clock_string(s.time),"%.1f km"%(s.total_distance*.001),"%d km/h"%roundi(s.course.peak_speed*3.6),str(s.score)]
@@ -276,8 +276,19 @@ func _result() -> void:
 	for i in names.size():
 		label(KR,names[i],x+i*166,y+228.,17,DISCREET)
 		label(NUM,values[i],x+i*166,y+275.,35,PARCHMENT)
+	# Airframe condition at the end of the flight, one cell per part.
+	segment(Vector2(x,y+312),Vector2(x+660,y+312),STROKE)
+	label(KR,"기체 부위 상태",x,y+340.,17,DISCREET)
+	var parts:=PackedFloat64Array()
+	for component in s.f.PARTS.size(): parts.append(s.f.component_health(component))
+	var cell := 660./parts.size()
+	for i in parts.size():
+		var left := roundi(parts[i]*100.)
+		var tone := PARCHMENT if left>=70 else (Color("e0a45a") if left>=35 else RED)
+		label(KR,s.f.PARTS[i],x+i*cell,y+372.,15,DISCREET)
+		label(NUM,"%d%%"%left,x+i*cell,y+401.,22,tone)
 	for i in 2:
-		_button(x+i*262.,y+347.,246.,61.,"다시 시작" if i==0 else "메인 메뉴",focus==i,"select",i)
+		_button(x+i*262.,y+438.,246.,61.,"다시 시작" if i==0 else "메인 메뉴",focus==i,"select",i)
 
 func _confirm() -> void:
 	box(0,0,w,h,Color(BLACK,.72))

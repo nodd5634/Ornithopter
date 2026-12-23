@@ -48,15 +48,49 @@ func obstacle(a: Vector3, b: Vector3, margin := true) -> Variant:
 			path = a.distance_to(hit)
 			b = hit
 			best = hit
-	for rock in near_rocks(b):
-		var center := Vector3(rock.x,rock.y,rock.z)
-		if b.distance_squared_to(center) < pow(rock.w+(.85 if margin else 0.),2.):
-			return b
+	# Rocks are swept along the whole step (no skipping at speed) and searched in
+	# the chunks around both ends, so a stone just across a chunk edge is found.
+	var chunks := {}
+	for end in [a,b]:
+		for dx in [-1,0,1]:
+			for dz in [-1,0,1]:
+				chunks[_chunk(end)+Vector2i(dx,dz)]=true
+	var seg := b-a
+	var span := seg.length()
+	var dir := seg/span if span>1e-6 else Vector3.ZERO
+	for chunk in chunks:
+		for rock in rocks.get(chunk,[]):
+			var center := Vector3(rock.x,rock.y,rock.z)
+			var r: float = rock.w+(.85 if margin else 0.)
+			var along := clampf((center-a).dot(dir),0.,span)
+			var miss := a+dir*along
+			if miss.distance_squared_to(center) >= r*r:
+				continue
+			# Entry point of the segment into the sphere.
+			var back := sqrt(maxf(0.,r*r-miss.distance_squared_to(center)))
+			var hit := a+dir*maxf(0.,along-back)
+			if a.distance_to(hit)<=path:
+				path = a.distance_to(hit)
+				best = hit
 	return best
 
+## Any structure or streamed rock within `reach` of p. A cheap gate for extra probes.
+func clutter(p: Vector3, reach: float) -> bool:
+	for e in structures:
+		if p.distance_to(e.center)<e.radius+reach:
+			return true
+	for dx in [-1,0,1]:
+		for dz in [-1,0,1]:
+			for rock in rocks.get(_chunk(p)+Vector2i(dx,dz),[]):
+				if p.distance_to(Vector3(rock.x,rock.y,rock.z))<rock.w+reach:
+					return true
+	return false
+
+func _chunk(p: Vector3) -> Vector2i:
+	return Vector2i(floori(p.x/256.),floori(p.z/256.))
+
 func near_rocks(p: Vector3) -> Array:
-	var chunk := Vector2i(floori(p.x/256.),floori(p.z/256.))
-	return rocks.get(chunk,[])
+	return rocks.get(_chunk(p),[])
 
 func _init() -> void:
 	bytes = FileAccess.get_file_as_bytes("res://assets/world/land.bin")

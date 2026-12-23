@@ -55,7 +55,7 @@ func update(f:Flight,eye:Vector3,dt:float,storm:float) -> void:
 	var fast:=smoothstep(58.,163.,f.airspeed)
 	var pull:=smoothstep(1.27,3.1,f.g_load)*smoothstep(32.,82.,f.airspeed)
 	var barrel:=smoothstep(.6,2.8,absf(f.omega.z))*smoothstep(24.,96.,f.airspeed)
-	var target:=maxf(.57*fast,maxf(pull,barrel))*smoothstep(.52,.93,f.span)*(1.-.68*storm)
+	var target:=maxf(.1*fast,maxf(pull,barrel))*smoothstep(.52,.93,f.span)*(1.-.68*storm)
 	level=lerpf(level,target,1.-exp(-dt*10.))
 	if level<.012 and used==0:
 		return

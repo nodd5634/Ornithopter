@@ -125,6 +125,8 @@ func _ready() -> void:
 				controls.simulated=true
 		if flags.has("--cap"):
 			Engine.max_fps=int(arg("--cap","0"))
+	if automated:
+		print("READY ",Time.get_ticks_msec()," ms")
 	print("GPU ",RenderingServer.get_video_adapter_name()," | ",get_viewport().size," | joypads ",Input.get_connected_joypads())
 
 func render_size(size: Vector2i) -> void:
@@ -162,6 +164,8 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 		cam.switch_to(int(arg("--camera",str(cam.mode))))
 		run.hour=float(arg("--hour",str(run.hour)))
 		run.storm=float(arg("--storm","0"))
+		if flags.has("--storm"):
+			run.weather_mode=2 if run.storm>.5 else 1
 		run.hud=run.hud and not flags.has("--clean")
 		if flags.has("--fold"):
 			run.f.span=0.
@@ -170,9 +174,20 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 			for i in arg("--damage","4").split(","): run.f.damage_wing(clampi(int(i),0,7),1.)
 		if flags.has("--nav"):
 			run.show_nav=true
+		if flags.has("--health"):
+			run.f.health=clampf(float(arg("--health","100")),1.,100.)
+		if flags.has("--parts"):
+			for pair in arg("--parts","").split(",",false):
+				var kv := pair.split(":")
+				if kv.size()==2 and int(kv[0])>=0 and int(kv[0])<run.f.parts.size():
+					var component:=clampi(int(kv[0]),0,Flight.PARTS.size()-1)
+					run.f.damage_component(component,maxf(0.,run.f.component_health(component)-clampf(float(kv[1]),0.,1.)))
 		if flags.has("--pos"):
 			var position_arg := arg("--pos","0,0,0").split(",")
 			run.f.pos=Vector3(float(position_arg[0]),float(position_arg[1]),float(position_arg[2]))
+			run.f.hold_y=run.f.pos.y
+		if flags.has("--agl"):
+			run.f.pos.y=world.ground(run.f.pos)+float(arg("--agl","0"))
 			run.f.hold_y=run.f.pos.y
 		if flags.has("--heading"):
 			run.f.orient(Basis(Vector3.UP,-deg_to_rad(float(arg("--heading","0.")))))
@@ -222,7 +237,7 @@ func apply_options(display:=false) -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if o.vsync else DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps=0 if automated else Profile.LIMITS[o.limit]
 	view.scaling_3d_scale=o.scale*.01
-	view.screen_space_aa=Viewport.SCREEN_SPACE_AA_FXAA
+	view.screen_space_aa=Viewport.SCREEN_SPACE_AA_SMAA if quality>=2 else Viewport.SCREEN_SPACE_AA_FXAA
 	if last_quality!=quality:
 		last_quality=quality
 		view.msaa_3d=[Viewport.MSAA_DISABLED,Viewport.MSAA_DISABLED,Viewport.MSAA_2X,Viewport.MSAA_4X][quality]
@@ -432,12 +447,16 @@ func _process(dt: float) -> void:
 		sites.animate(dt,run.hour)
 		landscape.track(f.pos)
 		landscape.set_day(run.hour,run.storm)
-		model.metal.set_shader_parameter("solar_dir",landscape.sun_vector)
-		model.metal.set_shader_parameter("solar_power",.18+.82*smoothstep(-.07,.21,landscape.sun_vector.y)*(1.-.76*run.storm))
+		var wash := (1.-smoothstep(2.,32.,f.height))*clampf(f.lift_fraction,0.,1.)
+		landscape.blow(f.wind,run.storm,f.pos,wash,dt)
+		fx.relight(landscape.sun.global_basis.z,landscape.key(),landscape.fill()*(1.+.6*run.storm))
+		model.tint("solar_dir",landscape.sun_vector)
+		model.tint("solar_power",.18+.82*smoothstep(-.07,.21,landscape.sun_vector.y)*(1.-.76*run.storm))
 		rocks.track(f.pos)
 		if trial:
 			trial.camera(cam)
 		if run.mode!=Session.ATTRACT:
+			cam.quake=run.worm.rumble if run.worm else 0.
 			cam.follow(f,dt,world,run.storm,controls.pressed("look"))
 		if run.battle:
 			cockpit.panel.energy=run.battle.energy
@@ -452,6 +471,7 @@ func _process(dt: float) -> void:
 		for e in run.event_queue:
 			fx.consume(e,run,cam)
 			sound.handle(e,run)
+			controls.feel(e.kind,1./(1.+f.pos.distance_to(e.pos)*.012))
 		fx.animate(run,cam,dt)
 		wake.update(f,cam.position,dt,run.storm)
 		run.event_queue.clear()
@@ -481,6 +501,8 @@ func _process(dt: float) -> void:
 			_pause(Menu.MAP)
 		elif opening_page=="pause":
 			_pause(Menu.BREAK)
+		elif opening_page=="result":
+			menu.set_screen(Menu.RESULT)
 		elif opening_page=="confirm":
 			menu.set_screen(Menu.CONFIRM)
 		menu.tab=clampi(int(arg("--tab","0")),0,3)

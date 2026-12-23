@@ -292,7 +292,7 @@ func service(action:String, idx:=-1, kind:=-1) -> bool:
 			battle.rack.reset_bay()
 			battle.capacity_delay=0.
 		"repair":
-			if idx<0 or idx>19: return false
+			if idx<0 or idx>=8+Flight.PART_NAMES.size(): return false
 			if idx<8:
 				f.wings.blades[idx].repair()
 				f.weigh()

@@ -55,6 +55,8 @@ func run() -> void:
 	key(KEY_R)
 	key(KEY_ESCAPE)
 	check(not app.inspection.visible and not app.suspended and s.f.broken_count==0,"repair all and resume")
+	s.f.damage_part(s.f.Part.TAIL,.75)
+	check(s.service("repair",8+s.f.Part.TAIL) and s.f.parts[s.f.Part.TAIL]==1.,"tail repair uses unified hangar part list")
 	app.start_session(Session.LAB)
 	key(KEY_TAB)
 	key(KEY_2)
