@@ -229,11 +229,32 @@ func _condition() -> void:
 		label(HEAD,run.key("service")+"   정비 격납고",mid.x,h-132,18,cyan,MID,273.)
 	label(MONO,"%d %%"%roundi(f.engine*100.),x+239,y+53,17,paper,RIGHT,90.)
 	meter(x,y+65,239,4,f.engine,PEACH if f.engine>.92 else cyan)
+	_parts(Vector2(x+196,y-52))
 	if run.battle==null:
 		label(HEAD,"풍속",w-227,y,17,paper)
 		label(MONO,"%.1f m/s"%f.wind.length(),w-48,y,17,paper,RIGHT,145.)
 		label(HEAD,"해발 고도",w-227,y+45,17,paper)
 		label(MONO,"%d m"%roundi(f.pos.y),w-48,y+45,17,paper,RIGHT,122.)
+
+func _part_ink(i: int) -> Color:
+	var v: float = f.component_health(i)
+	if v<.35:
+		return Color(RED,.55+.45*blink)
+	return PEACH if v<.7 else Color(paper,.7)
+
+## Top-down damage schematic, nose up. Shown only once something is hurt.
+func _parts(c: Vector2) -> void:
+	if f.worst_part(.98)<0:
+		return
+	for ch in 4:
+		var s := -1. if ch<2 else 1.
+		var dy := -9. if (ch&1)==0 else 9.
+		draw_line(c+Vector2(s*7,dy),c+Vector2(s*36,dy-s*0.+(-3. if (ch&1)==0 else 3.)),_part_ink(ch),4.)
+	draw_rect(Rect2(c+Vector2(-5,-24),Vector2(10,38)),_part_ink(Flight.HULL))
+	draw_line(c+Vector2(0,14),c+Vector2(0,30),_part_ink(Flight.TAIL),3.)
+	draw_line(c+Vector2(-9,32),c+Vector2(9,32),_part_ink(Flight.TAIL),3.)
+	draw_circle(c+Vector2(-9,-2),2.6,_part_ink(Flight.GEAR))
+	draw_circle(c+Vector2(9,-2),2.6,_part_ink(Flight.GEAR))
 
 func _radar() -> void:
 	var p := minimap

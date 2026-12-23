@@ -1,6 +1,6 @@
 # 기체 설계 참고 자료
 
-- 2026-12-23 제공된 최시우의 PROJECT ORNITHOPTER 2.3 소스에서 하늘·지형·조명 셰이더와 와류선 조정을 이식했다. 원본은 이 프로젝트 1.1의 분기다. 통합 범위와 수정 사항은 [소스 검토](docs/SIWOO_2.3_REVIEW.md)에 기록했다. 원본 게임 자산·음원은 이번에 추가하지 않았다.
+- 2026-12-23 제공된 최시우의 PROJECT ORNITHOPTER 2.3 소스를 통합했다. 원본은 이 프로젝트 1.1의 분기다. 절차적 코드·셰이더와 제공된 자작 thrum/groan 음원, 문자 기반 불러오기 스플래시를 사용한다. 음원 생성기는 `tools/thrum.py`다. 통합 범위와 수정 사항은 [소스 검토](docs/SIWOO_2.3_REVIEW.md)에 기록했다. 영화 음원·외부 모델은 포함하지 않는다.
 
 - 사용자가 제공한 비행 해설 영상 「듄(Dune)에 등장한 오니솝터는 어떻게 하늘을 날까？」에서 상하 날개 한 쌍을 앞뒤로 배치한 구조, 저속과 순항에서의 구동 평면 전환, 접힘과 활공을 비교했다. 1.1 관찰 기록은 ARCHITECTURE.md에 있다.
 - [George Hull의 제작 미술 자료](https://adg.org/directory/4674-george-hull/)의 지상 콘셉트와 [Patrice Vermette의 1·2편 프로덕션 디자인 인터뷰](https://www.pushing-pixels.org/2024/04/10/production-design-of-dune-interview-with-patrice-vermette.html)를 참고했다. 전방 다면 유리와 긴 후방 구조, 하중을 받는 다리, 분리된 기계식 관절을 강조한다. 2편 정찰기는 8익 주력기와 별도의 형태로 구분했다.

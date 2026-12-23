@@ -13,9 +13,9 @@ const CEILING := 5800.0
 const WingDrive = preload("res://scripts/wing_drive.gd")
 const WingBank = preload("res://scripts/wing_bank.gd")
 const SIGN_AXES:=Vector3(1.,-1.,-1.)
-const PART_NAMES:=["엔진","추진계","전력망","동체","조종석","착륙 장치","기관포","무장실","좌측 파일런","우측 파일런","실드 발생기","비행 컴퓨터"]
-enum Part {ENGINE, PROP, POWER, FRAME, CABIN, GEAR, GUN, BAY, LEFT, RIGHT, SHIELD, FCC}
-var parts:=PackedFloat32Array([1.,1.,1.,1.,1.,1.,1.,1.,1.,1.,1.,1.])
+const PART_NAMES:=["엔진","추진계","전력망","동체","조종석","착륙 장치","기관포","무장실","좌측 파일런","우측 파일런","실드 발생기","비행 컴퓨터","꼬리"]
+enum Part {ENGINE, PROP, POWER, FRAME, CABIN, GEAR, GUN, BAY, LEFT, RIGHT, SHIELD, FCC, TAIL}
+var parts:=PackedFloat32Array([1.,1.,1.,1.,1.,1.,1.,1.,1.,1.,1.,1.,1.])
 var wings:=WingBank.new()
 var orientation:=Quaternion.IDENTITY
 var mass:=MASS
@@ -86,15 +86,17 @@ func damage_wing(index:int,amount:float,part:=0) -> void:
 		last_cause=WingBank.NAMES[index]+" 날개 손상"
 		damage_flash=.81
 
-func repair() -> void:
-	if dead:
-		return
-	for b in wings.blades:
-		b.repair()
-	parts.fill(1.)
-	health=100.
-	charge=1.
-	heat=0.
+func repair(amount: float = 1.) -> void:
+	if dead: return
+	for blade in wings.blades:
+		blade.health=minf(1.,blade.health+amount)
+		blade.hinge=minf(1.,blade.hinge+amount)
+		blade.motor=minf(1.,blade.motor+amount)
+		blade.damage(0.)
+	for i in parts.size(): parts[i]=minf(1.,parts[i]+amount)
+	health=minf(100.,health+amount*100.)
+	charge=minf(1.,charge+amount)
+	heat=maxf(0.,heat-amount)
 	weigh()
 
 func status() -> String:
@@ -171,8 +173,30 @@ var touchdown_count := 0
 var lift_off_count := 0
 var folded_time := 0.0
 var fuel_load := 0.0
+## Part integrity 0..1. Indices 0..3 are the drive channels (see wing_drive.gd).
+## The global health keeps its 1.1 meaning; parts add location-specific effects.
+const PARTS := ["좌전 구동부","좌후 구동부","우전 구동부","우후 구동부","동체","꼬리","착륙장치"]
+const HULL := 4
+const TAIL := 5
+const GEAR := 6
+const PART_WEAR := [1.55,1.55,1.55,1.55,.8,1.35,1.5]
+const GEAR_JAM := .3
+
+var last_part := -1
+## Swept wingtip and tail probes, world positions from the previous step.
+const TAIL_PROBES := [Vector3(1.2,1.8,8.1),Vector3(-1.2,1.8,8.1)]
+var probes := PackedVector3Array()
 
 func start(world: Planet, at: Vector3, altitude := 0.0, heading := 0.0) -> void:
+	parts.fill(1.)
+	for blade in wings.blades: blade.repair()
+	dead=false
+	health=100.
+	vel=Vector3.ZERO
+	omega=Vector3.ZERO
+	weigh()
+	last_part = -1
+	probes.clear()
 	pos = at
 	surface_height = world.surface(pos)
 	pos.y = surface_height + BELLY + STRUT + altitude
@@ -211,15 +235,58 @@ func set_manual(enabled: bool) -> void:
 	manual = enabled
 	hold_y = pos.y
 
-func hurt(amount: float, cause: String) -> void:
+func hurt(amount: float, cause: String, at := Vector3.INF, part := -1) -> void:
 	if dead or amount <= 0.0:
 		return
 	health = maxf(0.0,health-amount)
-	parts[Part.FRAME]=health*.01
 	damage_flash = minf(1.0,.34+amount*.025)
 	last_cause = cause
+	var p := part if part>=0 else locate(at)
+	if p==HULL:
+		parts[Part.FRAME]=minf(parts[Part.FRAME],health*.01)
+	else:
+		damage_component(p,amount*.01*PART_WEAR[p])
+	last_part = p
 	if health <= 0.0:
 		dead = true
+
+## Nearest part to a world-space impact point. Unknown points hit the hull.
+func locate(at: Vector3) -> int:
+	if not at.is_finite():
+		return HULL
+	var local := axes.transposed()*(at-pos)
+	if absf(local.x)>3.2:
+		return (0 if local.x<0. else 2)+(0 if local.z<0. else 1)
+	if local.z>5.6:
+		return TAIL
+	if local.y< -.8 and gear>.3:
+		return GEAR
+	return HULL
+
+## Most damaged part below the given integrity, or -1.
+func component_health(index: int) -> float:
+	if index<4:
+		var a=wings.blades[index*2]
+		var b=wings.blades[index*2+1]
+		return (minf(a.health,minf(a.hinge,a.motor))+minf(b.health,minf(b.hinge,b.motor)))*.5
+	return parts[Part.FRAME if index==HULL else (Part.TAIL if index==TAIL else Part.GEAR)]
+
+func damage_component(index: int, amount: float) -> void:
+	if index<4:
+		damage_wing(index*2,amount)
+		damage_wing(index*2+1,amount)
+	else:
+		damage_part(Part.FRAME if index==HULL else (Part.TAIL if index==TAIL else Part.GEAR),amount)
+
+func worst_part(below := .35) -> int:
+	var worst := -1
+	for i in PARTS.size():
+		if component_health(i)<below and (worst<0 or component_health(i)<component_health(worst)):
+			worst=i
+	return worst
+
+func channel_output(ch: int) -> float:
+	return component_health(ch)
 
 func orient(frame: Basis) -> void:
 	axes=frame.orthonormalized()
@@ -306,7 +373,7 @@ func _integrate(dt:float, storm:float) -> void:
 	var passive:=.125+1.32*(1.-span)+.37*(1.-wings.authority)
 	var turbulence:=(.0018+.31*storm+wings.vibration*.29)*(.6+.4*maxf(axes.y.y,0.))
 	var tail:=smoothstep(3.,115.,airspeed)*(1.-smoothstep(.04,.99,span))
-	var rudder:=drive.torque*Vector3(2.12,1.28,1.62)*tail*SIGN_AXES*inertia*parts[Part.FCC]
+	var rudder:=drive.torque*Vector3(2.12,1.28,1.62)*tail*SIGN_AXES*inertia*parts[Part.FCC]*parts[Part.TAIL]
 	var buffet:=Vector3(sin(elapsed*4.1),-sin(elapsed*6.32),-cos(elapsed*5.81))*turbulence
 	total_torque=wings.moment+rudder+(buffet-spin*passive)*inertia
 	total_torque+=(-center).cross(axes.transposed()*(engine_thrust+hull_drag))
@@ -335,7 +402,7 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	else:
 		folded_time = 0
 	var old_gear := gear
-	gear = move_toward(gear,1.0 if gear_target else 0.0,dt*1.16*parts[Part.GEAR])
+	gear = move_toward(gear,1.0 if gear_target else 0.0,dt*1.16*parts[Part.GEAR]) if parts[Part.GEAR]>=GEAR_JAM else gear
 	if on_ground:
 		pos.y += (gear-old_gear)*STRUT
 	var extension := smoothstep(.03,.99,span)
@@ -514,10 +581,11 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	pos += vel*dt
 	var impact: Variant = world.obstacle(before,pos)
 	if impact is Vector3:
-		hurt(vel.length()*1.25+1.5,"구조물 충돌")
+		hurt(vel.length()*1.25+1.5,"구조물 충돌",impact)
 		pos = before - vel.normalized()*.24
 		vel *= -.27
 		hold_y = pos.y
+	_sweep_parts(world,dt,impact is Vector3)
 	_wing_contact(world,dt)
 	_contact(world,dt)
 	speed = vel.length()
@@ -543,6 +611,44 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	amplitude=drive.stroke
 	differential=lerpf(differential,clampf(omega.y*.42+omega.z*.22+drive.differential*.4,-1.,1.),1.-exp(-dt*8.))
 
+func _probe_points() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for ch in 4:
+		for layer in [1.,-1.]:
+			out.append(pos+axes*drive.tip(ch,layer,span,airspeed))
+		out.append(pos+axes*drive.tip(ch,1.,span,airspeed,.55))
+	for t in TAIL_PROBES:
+		out.append(pos+axes*t)
+	return out
+
+## Wings and tail sweep their own paths through structures and rocks, so a pylon
+## the hull centre clears still catches a wingtip. Only runs near obstacles.
+func _sweep_parts(world: Planet, dt: float, hull_hit: bool) -> void:
+	if dead or not world.clutter(pos,18.):
+		probes.clear()
+		return
+	var now := _probe_points()
+	if probes.size()==now.size() and not hull_hit and strike_cooldown<=0.:
+		for i in now.size():
+			if i<12:
+				var blade_index:=int(i/3)*2+(1 if i%3==1 else 0)
+				if wings.blades[blade_index].broken: continue
+			var hit: Variant = world.obstacle(probes[i],now[i],false)
+			if not hit is Vector3:
+				continue
+			var part: int = i/3 if i<12 else TAIL
+			var side: float = WingDrive.side(part) if part<TAIL else signf(TAIL_PROBES[i-12].x)
+			var closing := now[i].distance_to(probes[i])/dt
+			hurt(5.+closing*.32,"날개 충돌" if part<TAIL else "꼬리 충돌",hit,part)
+			last_strike=hit
+			strike_count+=1
+			strike_cooldown=.52
+			vel*=.9
+			# The struck side is held back and kicked up; controls must recover.
+			omega.z-=side*minf(2.2,.8+closing*.012)*signf(axes.y.y)
+			break
+	probes=_probe_points()
+
 func _wing_contact(world: Planet,dt: float) -> void:
 	strike_cooldown=maxf(0.,strike_cooldown-dt)
 	tip_clearance=90.
@@ -551,6 +657,7 @@ func _wing_contact(world: Planet,dt: float) -> void:
 	var low_side:=.0
 	var contact_idx:=-1
 	var low_point:=Vector3.ZERO
+	var low_channel:=0
 	for ch in 4:
 		var root:=pos+axes*WingDrive.mount(ch)
 		for layer in [1.,-1.]:
@@ -569,6 +676,7 @@ func _wing_contact(world: Planet,dt: float) -> void:
 				contact_idx=idx
 				low_side=WingDrive.side(ch)
 				low_point=point
+				low_channel=ch
 	if tip_clearance>=.0 or strike_cooldown>0.:
 		return
 	# The only angular impulse here is a ground reaction against the struck

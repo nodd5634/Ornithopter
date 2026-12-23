@@ -31,8 +31,8 @@ float worm_height(vec2 xz){
 	vec2 d = xz - burrow.xz;
 	float along = dot(d,worm_dir);
 	float across = abs(dot(d,worm_dir.yx*vec2(1.,-1.)));
-	float wave = exp(-pow(abs(across - 19. - along*.05)*.09,2.0));
-	return (wave*6.0 + 11.*exp(-across*across*.0021))*smoothstep(-190.,-25.,along)*(1.-smoothstep(0.,35.,along))*burrow.w;
+	float wave = exp(-pow(abs(across - 31. - along*.05)*.06,2.0));
+	return (wave*8.5 + 15.*exp(-across*across*.0011))*smoothstep(-190.,-25.,along)*(1.-smoothstep(0.,35.,along))*burrow.w;
 }
 
 void vertex(){
@@ -50,7 +50,7 @@ void vertex(){
 	float dx = surf(p-vec2(radius,0.))-surf(p+vec2(radius,0.));
 	float dz = surf(p-vec2(0.,radius))-surf(p+vec2(0.,radius));
 	wake = 0.;
-	if (burrow.w>.001 && distance(burrow.xz,p)<230.) {
+	if (burrow.w>.001 && distance(burrow.xz,p)<290.) {
 		wake = worm_height(p);
 		h += wake;
 		dx += worm_height(p-vec2(radius,0.))-worm_height(p+vec2(radius,0.));

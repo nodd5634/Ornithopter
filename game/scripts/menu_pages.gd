@@ -40,7 +40,7 @@ func _guide() -> void:
 func _bindings() -> void:
 	var count:=ceili(key_order.size()/3.)
 	var rw:=(w-230.)/3.
-	var step:=minf(43.2,(h-362.)/count)
+	var step:=minf(43.2,(h-382.)/count)
 	for i in key_order.size():
 		var row:=i%count
 		var col:=floori(float(i)/count)

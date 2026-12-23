@@ -134,6 +134,13 @@ func opening(ch: int, span: float, offset := 0., layer:=1.) -> float:
 	# One crank, two opposite motions: no paths through the other blade.
 	return rest+active*stroke*condition[ch*2+int(layer<0.)]*(.549+.502*sin(t))*(1.+rpm[ch]*.105)
 
+## Lowest and highest opening angle of the current stroke, for drawing its sweep.
+func arc(ch: int, span: float) -> Vector2:
+	var active := smoothstep(.54,.99,span)
+	var rest := lerpf(.014,.032+.016*front(ch),active)
+	var reach := active*stroke*(1.+rpm[ch]*.105)
+	return Vector2(rest+reach*.047,rest+reach*1.051)
+
 func feather(ch: int, layer: float, span: float, offset := 0.) -> float:
 	var t := blade_angle(ch,layer,offset)
 	var i:=ch*2+int(layer<0.)

@@ -5,9 +5,9 @@ const DEFAULTS := {
 	"preset":2, "resolution":0, "fullscreen":false, "scale":100, "limit":2, "vsync":false,
 	"shake":55, "blur":56, "fov":59, "brightness":100, "hud_scale":100, "hud_tint":0,
 	"volume":72, "engine":79, "effects":84, "alerts":75, "ambience":78, "music":56,
-	"sensitivity":100, "pad_sensitivity":100, "deadzone":15, "invert":false, "pad_invert":false,
+	"sensitivity":100, "key_soft":60, "rumble":70, "pad_sensitivity":100, "deadzone":15, "invert":false, "pad_invert":false,
 	"level":true,"hover":true,"stability":true,"altitude":true,"manual":false, "assist_aim":true,
-	"acro":true,"roll_restore":true,"speed_trim":true,"compensation":100,"max_rate":100,"follow_roll":42, "bank_limit":68, "motion_hud":true, "display_fps":false, "day_speed":1, "storm":0, "subtitles":true
+	"assist":2,"acro":true,"roll_restore":true,"speed_trim":true,"compensation":100,"max_rate":100,"follow_roll":42, "bank_limit":68, "motion_hud":true, "display_fps":false, "day_speed":1, "storm":0, "subtitles":true
 }
 const KEYS := {
 	"forward":KEY_W, "reverse":KEY_S, "left":KEY_A, "right":KEY_D, "up":KEY_SPACE, "down":KEY_CTRL,
@@ -31,13 +31,20 @@ const LABELS := {
 	"worm":"모래잠행종 호출","performance":"성능 정보","help":"조작 안내","retry":"훈련 재진입","debug":"물리 계측","service":"격납고 정비","motor":"엔진 시동 · 정지","pause":"일시 정지"
 }
 const PRESET := ["낮음","중간","높음","울트라"]
+## Flight assist presets. Index 0 is a custom mix; 2 equals the 1.1 defaults.
+const ASSISTS := ["직접 설정","보조 · ASSISTED","표준 · STANDARD","숙련 · EXPERT"]
+const ASSIST_KEYS := ["manual","level","hover","stability","altitude","acro","bank_limit"]
+const ASSIST_PRESETS := [{},
+	{"manual":false,"level":true,"hover":true,"stability":true,"altitude":true,"acro":false,"bank_limit":50},
+	{"manual":false,"level":true,"hover":true,"stability":true,"altitude":true,"acro":true,"bank_limit":68},
+	{"manual":false,"level":false,"hover":false,"stability":false,"altitude":false,"acro":true,"bank_limit":80}]
 const RESOLUTIONS := [Vector2i(1600,900),Vector2i(1280,720),Vector2i(1920,1080),Vector2i(2560,1440),Vector2i(3840,2160)]
 const LIMITS := [0,60,120,144]
 const RANGES := {
-	"preset":[0,3],"resolution":[0,4],"scale":[55,125],"limit":[0,3],"shake":[0,100],"blur":[0,100],
+	"preset":[0,3],"assist":[0,3],"resolution":[0,4],"scale":[55,125],"limit":[0,3],"shake":[0,100],"blur":[0,100],
 	"fov":[46,80],"brightness":[70,130],"hud_scale":[85,120],"hud_tint":[0,2],"volume":[0,100],
 	"engine":[0,100],"effects":[0,100],"alerts":[0,100],"music":[0,100],"ambience":[0,100],
-	"compensation":[0,100],"max_rate":[40,135],"follow_roll":[0,100],"bank_limit":[35,80],"sensitivity":[20,220],"pad_sensitivity":[20,180],"deadzone":[0,45],"day_speed":[0,3],"storm":[0,2]
+	"key_soft":[0,100],"rumble":[0,100],"compensation":[0,100],"max_rate":[40,135],"follow_roll":[0,100],"bank_limit":[35,80],"sensitivity":[20,220],"pad_sensitivity":[20,180],"deadzone":[0,45],"day_speed":[0,3],"storm":[0,2]
 }
 var path := "user://pilot.cfg"
 var options: Dictionary = DEFAULTS.duplicate(true)
@@ -68,6 +75,8 @@ func read(custom_path := "") -> void:
 			options[key]=clampi(v,RANGES[key][0],RANGES[key][1])
 		else:
 			options[key]=v
+	if not cfg.has_section_key("preferences","assist"):
+		options.assist=match_assist(options)
 	# Retain explicit customizations while moving only old defaults. Allocate
 	# missing keys last so a new command never silently takes a pilot's binding.
 	var schema:int=cfg.get_value("schema","bindings",1)
@@ -113,6 +122,24 @@ func write() -> bool:
 	if last_error==OK:
 		last_error=DirAccess.rename_absolute(ProjectSettings.globalize_path(path+".new"),ProjectSettings.globalize_path(path))
 	return last_error==OK
+
+static func apply_assist(prefs: Dictionary, index: int) -> void:
+	if index<=0 or index>=ASSIST_PRESETS.size():
+		return
+	for key in ASSIST_PRESETS[index]:
+		prefs[key]=ASSIST_PRESETS[index][key]
+	prefs.assist=index
+
+static func match_assist(prefs: Dictionary) -> int:
+	for i in range(1,ASSIST_PRESETS.size()):
+		var same := true
+		for key in ASSIST_KEYS:
+			if prefs.get(key)!=ASSIST_PRESETS[i][key]:
+				same=false
+				break
+		if same:
+			return i
+	return 0
 
 func reset_preferences() -> void:
 	options=DEFAULTS.duplicate(true)

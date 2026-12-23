@@ -13,7 +13,7 @@ const CYAN:=Color("73d4cb")
 const DARK:=Color("101e24")
 const BASE:=Color("081217")
 const PANEL:=Color(.083,.143,.165,.82)
-const MAP:=[Vector3(1.,.13,3.2),Vector3(-.83,.16,4.33),Vector3(0,.86,.9),Vector3(.62,.67,.1),Vector3(0.,1.34,-3.6),Vector3(1.49,-1.45,1.65),Vector3(1.05,-.7,-4.93),Vector3(.38,-1.21,-.43),Vector3(-1.62,-.59,-1.69),Vector3(1.62,-.59,-1.69),Vector3(0,1.34,.48),Vector3(0.,.54,-2.36)]
+const MAP:=[Vector3(1.,.13,3.2),Vector3(-.83,.16,4.33),Vector3(0,.86,.9),Vector3(.62,.67,.1),Vector3(0.,1.34,-3.6),Vector3(1.49,-1.45,1.65),Vector3(1.05,-.7,-4.93),Vector3(.38,-1.21,-.43),Vector3(-1.62,-.59,-1.69),Vector3(1.62,-.59,-1.69),Vector3(0,1.34,.48),Vector3(0.,.54,-2.36),Vector3(0.,1.2,7.6)]
 signal dismiss
 signal feedback(id:String)
 var session:Session
@@ -87,7 +87,7 @@ func show_panel(at_base:bool,index:=0) -> void:
 	f=session.f
 	visible=true
 	component=0
-	cursor=clampi(index,0,6 if stores else 19)
+	cursor=clampi(index,0,6 if stores else 8+Flight.PART_NAMES.size()-1)
 	notice=""
 	note_age=0.
 	changed=false
@@ -246,7 +246,7 @@ func handle(e:InputEvent) -> void:
 	match k:
 		KEY_TAB: _action("tab")
 		KEY_UP,KEY_DOWN:
-			_choose(posmod(cursor+(1 if k==KEY_DOWN else -1),7 if stores else 20))
+			_choose(posmod(cursor+(1 if k==KEY_DOWN else -1),7 if stores else 8+Flight.PART_NAMES.size()))
 		KEY_LEFT,KEY_RIGHT:
 			if stores or lab: _change(1 if k==KEY_RIGHT else -1)
 			else:
@@ -403,11 +403,11 @@ func _damage_page(x:float,r:float,y:float) -> void:
 	label(HEAD,"날개 구동부",x+22,y+39,23)
 	label(MONO,"WING  /  08",x+320,y+37,15,SOFT,RIGHT,122)
 	label(HEAD,"기체 계통",r+22,y+39,23)
-	label(MONO,"BODY  /  12",r+320,y+37,15,SOFT,RIGHT,122)
-	for i in 20:
+	label(MONO,"BODY  /  %02d"%Flight.PART_NAMES.size(),r+320,y+37,15,SOFT,RIGHT,122)
+	for i in 8+Flight.PART_NAMES.size():
 		var left:=i<8
 		var pos:=x if left else r
-		var row:=Rect2(pos+13,y+55.+(i if left else i-8)*(43. if left else 38.),320.,41. if left else 36.)
+		var row:=Rect2(pos+13,y+55.+(i if left else i-8)*(43. if left else 35.),320.,41. if left else 33.)
 		var base:=row.get_center().y+5.
 		var hot:=i==cursor or hits.size()==hover
 		var amount:=_quality(i)

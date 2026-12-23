@@ -5,8 +5,8 @@ const GROUPS := ["그래픽","비행 보조","입력 · 화면","음향 · 환�
 const TITLES := ["GRAPHICS","FLIGHT","CONTROLS","AUDIO"]
 const ROWS := [
 	["preset","resolution","fullscreen","scale","limit","vsync","brightness","fov","blur","shake"],
-	["manual","level","roll_restore","bank_limit","acro","hover","stability","altitude","speed_trim","compensation"],
-	["sensitivity","invert","max_rate","follow_roll","assist_aim","hud_scale","hud_tint","motion_hud","subtitles","display_fps"],
+	["assist","manual","level","roll_restore","bank_limit","acro","hover","stability","altitude","speed_trim","compensation"],
+	["sensitivity","key_soft","rumble","pad_sensitivity","deadzone","pad_invert","invert","max_rate","follow_roll","assist_aim","hud_scale","hud_tint","motion_hud","subtitles","display_fps"],
 	["volume","engine","effects","ambience","alerts","music","day_speed","storm"]]
 const OPTIONS := {
 	"preset":["그래픽 품질",1,"그림자, 지형 밀도, 입자 수와 안티앨리어싱을 함께 조절합니다."],
@@ -19,7 +19,8 @@ const OPTIONS := {
 	"fov":["추적 시야각",1,"기본 수직 화각입니다. 속도가 빨라지면 시야가 넓어집니다."],
 	"blur":["날개 모션 블러",5,"날개가 빠르게 움직일 때의 잔상입니다. 0으로 설정하면 잔상이 사라집니다."],
 	"shake":["카메라 흔들림",5,"기류, 발사, 착륙과 피격 시의 카메라 진동을 조절합니다."],
-	"manual":["수동 비행",1,"자세와 속도 보조를 모두 일시 해제합니다. 훈련에서는 기본 보조로 시작합니다."],
+	"assist":["조종 보조 단계",1,"보조는 자동 수평과 호버 안정화 중심, 표준은 균형, 숙련은 최소한의 자동 보정입니다. 아래 항목을 직접 바꾸면 직접 설정으로 바뀝니다."],
+	"manual":["수동 비행",1,"네 가지 비행 보조를 모두 일시 해제합니다. 훈련에서는 기본 보조로 시작합니다."],
 	"bank_limit":["보조 기울기 한계",1,"좌우 기울이기를 길게 누르면 이 각도로 선회합니다. 곡예 조합과 수동 비행에서는 제한이 풀립니다."],
 	"acro":["곡예 회전 허용",1,"곡예 키를 누른 채 롤이나 피치를 입력하면 자세 제한이 풀립니다. 최대 출력과 독립적으로 사용할 수 있습니다."],
 	"roll_restore":["자동 롤 복원",1,"롤 입력을 놓으면 수평으로 돌아갑니다. 자동 수평 유지와 함께 작동합니다."],
@@ -35,6 +36,8 @@ const OPTIONS := {
 	"day_speed":["시간 흐름",1,"현재 시간대를 고정하거나 낮과 밤이 바뀌는 속도를 조절합니다."],
 	"storm":["사막 날씨",1,"자유 비행과 시네마틱 모드에서 적용됩니다. 생존 항로의 기상은 임무에 따라 바뀝니다."],
 	"sensitivity":["마우스 감도",5,"마우스로 기수를 돌리는 속도입니다."],
+	"key_soft":["키보드 부드러움",10,"짧게 누르면 조금, 길게 누르면 끝까지 기울입니다. 0은 누르는 즉시 최대로 반응합니다. 곡예 조합과 수동 비행에는 적용되지 않습니다."],
+	"rumble":["게임패드 진동",10,"발사, 피격, 착륙과 폭발을 진동으로 전달합니다. 0으로 설정하면 진동을 끕니다."],
 	"pad_sensitivity":["오른쪽 스틱 감도",5,"게임패드로 피치와 좌우 선회를 조절하는 속도입니다."],
 	"invert":["마우스 상하 반전",1,"마우스를 아래로 당기면 기수가 위로 향합니다."],
 	"pad_invert":["게임패드 상하 반전",1,"오른쪽 스틱을 아래로 당기면 기수가 위로 향합니다."],
@@ -54,7 +57,8 @@ const OPTIONS := {
 const CHOICES := {
 	"preset":Profile.PRESET,"limit":["무제한","60 FPS","120 FPS","144 FPS"],
 	"day_speed":["고정","보통","빠르게","매우 빠르게"],"storm":["자동","맑음","모래폭풍"],
-	"hud_tint":["기본","호박색","고대비"]
+	"hud_tint":["기본","호박색","고대비"],
+	"assist":Profile.ASSISTS
 }
 static func is_range(key: String) -> bool:
 	return Profile.RANGES.has(key) and not CHOICES.has(key) and key!="resolution"
@@ -72,6 +76,13 @@ static func format_value(key: String, value: Variant) -> String:
 	return str(value)+"%"
 
 static func adjust(prefs: Dictionary, key: String, dir: int) -> void:
+	_change(prefs,key,dir)
+	if key=="assist":
+		Profile.apply_assist(prefs,prefs.assist)
+	elif key in Profile.ASSIST_KEYS:
+		prefs.assist=Profile.match_assist(prefs)
+
+static func _change(prefs: Dictionary, key: String, dir: int) -> void:
 	if prefs[key] is bool:
 		prefs[key]=not prefs[key]
 		return

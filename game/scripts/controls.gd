@@ -29,6 +29,15 @@ var virtual_axes := PackedFloat32Array([0,0,0,0,0,0])
 var pointer_time := 0.0
 var sticks:=Vector3.ZERO
 var bank_input:=0.
+## Seconds since the mouse last moved; a resting hand stops the nose early.
+var pointer_idle := 0.0
+## Shaped keyboard axes. Keys start at a partial demand and build to full.
+var eased := {"bank":0.,"yaw":0.,"pitch":0.,"climb":0.,"strafe":0.}
+## Pad rumble per flight event: weak motor, strong motor, seconds.
+const FEEL := {"gun":[.22,0.,.06],"launch":[.35,.3,.16],"hit":[.45,.7,.2],"land":[.3,.5,.16],
+	"absorb":[.4,.15,.12],"destroy":[.5,.9,.4],"blast":[.4,.8,.3],"breach":[.5,.9,.5],"tremor":[.12,.35,.3]}
+var feel_level := 0.
+var feel_time := 0.
 
 func init(config: Profile, cam: Rig) -> void:
 	profile=config
@@ -45,6 +54,12 @@ func reset() -> void:
 	sticks=Vector3.ZERO
 	bank_input=0.
 	pointer_time=0
+	pointer_idle=0.
+	for name_id in eased:
+		eased[name_id]=0.
+	feel_time=0.
+	if pad>=0 and not simulated:
+		Input.stop_joy_vibration(pad)
 	rig.augment=false
 
 func axis(i: int) -> float:
@@ -90,6 +105,7 @@ func receive(e: InputEvent) -> String:
 			delta.y *= -1. if profile.options.invert else 1.
 			remaining = (remaining+delta).limit_length(.58)
 			pointer_time=.72
+			pointer_idle=0.
 		last_device=-1
 		return ""
 	if e is InputEventJoypadMotion:
@@ -127,7 +143,40 @@ func pressed(action: String) -> bool:
 func digital(positive: String, negative: String) -> float:
 	return float(pressed(positive))-float(pressed(negative))
 
+## Keyboard demand for one axis. A tap stays small enough to trim with, a hold
+## reaches full deflection, and releasing or reversing never lags the finger.
+func keyed(axis_id: String, positive: String, negative: String, dt: float, crisp: bool) -> float:
+	var raw := digital(positive,negative)
+	var soft: float = profile.options.key_soft*.01
+	var value: float = eased[axis_id]
+	if crisp or soft<=0. or raw==0.:
+		value=raw
+	else:
+		var floor_level := maxf(.04,pow(1.-soft,2.))
+		if value*raw<=0.:
+			value=raw*floor_level
+		else:
+			value=move_toward(value,raw,dt*(1.-floor_level)/(.65*soft))
+	eased[axis_id]=value
+	return value
+
+## Rumble for a flight event. A weaker event never cuts a stronger one short.
+func feel(kind: String, amount:=1.) -> bool:
+	if not FEEL.has(kind) or profile.options.rumble<=0 or last_device<0:
+		return false
+	var spec: Array = FEEL[kind]
+	var gain: float = clampf(amount,0.,1.)*profile.options.rumble*.01
+	var level := maxf(spec[0],spec[1])*gain
+	if level<.03 or (feel_time>0. and level<feel_level):
+		return false
+	feel_level=level
+	feel_time=spec[2]
+	if not simulated:
+		Input.start_joy_vibration(last_device,spec[0]*gain,spec[1]*gain,spec[2])
+	return true
+
 func sample(c: Command, dt: float) -> void:
+	feel_time=maxf(0.,feel_time-dt)
 	var left := pair(JOY_AXIS_LEFT_X,JOY_AXIS_LEFT_Y)
 	var right := pair(JOY_AXIS_RIGHT_X,JOY_AXIS_RIGHT_Y)
 	var triggers := clampf(axis(JOY_AXIS_TRIGGER_RIGHT),0.,1.)-clampf(axis(JOY_AXIS_TRIGGER_LEFT),0.,1.)
@@ -137,6 +186,10 @@ func sample(c: Command, dt: float) -> void:
 		rig.spin(right*dt*516.)
 		right = Vector2.ZERO
 		remaining = Vector2.ZERO
+	pointer_idle += dt
+	if pointer_idle>.05:
+		# The hand has stopped: shed the backlog of a big flick, keep small aims exact.
+		remaining=remaining.limit_length(maxf(.14,remaining.length()-dt*.8))
 	var turn := remaining*(1.-exp(-dt*13.))
 	turn.x = clampf(turn.x,-dt*1.27,dt*1.27)
 	turn.y = clampf(turn.y,-dt*1.07,dt*1.07)
@@ -151,13 +204,13 @@ func sample(c: Command, dt: float) -> void:
 	var bank_demand:=digital("bank_r","bank_l")
 	bank_input=move_toward(bank_input,bank_demand,dt*(14. if bank_demand==0. else 10.5))
 	c.drive=clampf(sticks.z-left.y,-1,1)
-	c.strafe=sticks.x
+	c.strafe=keyed("strafe","right","left",dt,profile.options.manual or pressed("free_roll"))
 	c.climb=clampf(sticks.y+triggers,-1,1)
-	c.yaw=clampf(digital("yaw_r","yaw_l")+right.x*gain+turn.x/(dt*1.27),-1,1)
-	c.pitch=clampf(digital("pitch_u","pitch_d")+right.y*gain*(1. if profile.options.pad_invert else -1.)-turn.y/(dt*1.07),-1,1)
+	c.yaw=clampf(keyed("yaw","yaw_r","yaw_l",dt,profile.options.manual or pressed("free_roll"))+right.x*gain+turn.x/(dt*1.27),-1,1)
+	c.pitch=clampf(keyed("pitch","pitch_u","pitch_d",dt,profile.options.manual or pressed("free_roll"))+right.y*gain*(1. if profile.options.pad_invert else -1.)-turn.y/(dt*1.07),-1,1)
 	pointer_time = maxf(0.,pointer_time-dt)
 	c.steady = pointer_time>0 or pressed("zoom")
-	c.bank=clampf(smoothstep(0.,1.,absf(bank_input))*signf(bank_input)+left.x,-1.,1.)
+	c.bank=clampf(keyed("bank","bank_r","bank_l",dt,profile.options.manual or pressed("free_roll"))+left.x,-1.,1.)
 	c.boost=pressed("boost")
 	c.acro=pressed("free_roll") and (profile.options.acro or practice)
 	# Legacy pad mapping is isolated from the keyboard's six independent axes.

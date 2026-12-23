@@ -8,6 +8,8 @@ const ROUTE: Array[Vector3] = [
 	Vector3(847,217,-5010)]
 const LESSONS := 12
 const LIMIT := 184.
+## Metres past a survival ring where the burrower surfaces.
+const WORM_CLEAR := 150.
 var start_heading := 0.
 var steady := 0.
 var stage_time := 0.
@@ -184,7 +186,9 @@ func _survival(s,dt: float) -> void:
 			start_dist=s.f.pos.distance_to(guide_point)
 			s.notify("신호 동기화   ·   내구도 +9    에너지 +38",1.73)
 			if s.phase in [1,4,7] and s.worm!=null:
-				s.worm.wake(s,guide_point)
+				# Surface past the ring, not in it: the animal is a sight and a threat, never a wall.
+				var leg: Vector3=(guide_point-s.f.pos)*Vector3(1,0,1)
+				s.worm.wake(s,guide_point+leg.normalized()*WORM_CLEAR)
 
 func tick(s,dt: float) -> void:
 	stage_time+=dt

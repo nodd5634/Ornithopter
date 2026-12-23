@@ -1,7 +1,7 @@
 param([string]$Build="",[string]$Dest="")
 $ErrorActionPreference="Stop"
 $Root=Split-Path -Parent $PSScriptRoot
-if(-not $Build){$Build=Join-Path $Root ".work/r3/build/Ornithopter"}
+if(-not $Build){$Build=Join-Path $Root "dist/Ornithopter"}
 if(-not $Dest){$Dest=Join-Path $Root "dist"}
 $Publish=Join-Path $Dest "Ornithopter"
 New-Item -ItemType Directory -Force -Path $Publish,(Join-Path $Publish "licenses") | Out-Null

@@ -184,3 +184,9 @@ func set_day(hour: float, storm: float) -> void:
 	# The key light is the moon after sunset; it must not light the haze like a sun.
 	env.fog_sun_scatter = .16*smoothstep(.0,.22,altitude)
 	env.fog_light_energy = .27 + .44*light
+
+func key() -> Color:
+	return sun.light_color.srgb_to_linear()*sun.light_energy
+
+func fill() -> Color:
+	return env.ambient_light_color.srgb_to_linear()*env.ambient_light_energy
