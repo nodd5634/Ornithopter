@@ -145,13 +145,11 @@ func _blade(i: int, s: int) -> Kit:
 	k.tube(Vector3(s*.45,0,0),Vector3(s*.73,0,0),.21,BRASS,10)
 	for j in [-1,1]:
 		k.tube(Vector3(s*.38,0,.18*j),Vector3(s*2.35,0,.26*j),.055,STEEL,7,.029)
-	var cuts := [.063,.146,.265,.55,.817,.841,.932,.988,1.]
-	var widths := [.163,.39,.511,.478,.377,.363,.281,.132,.024]
 	var prev: Array[Vector3] = []
-	for j in cuts.size():
-		var t: float = cuts[j]
-		var w: float = widths[j]
-		var origin := Vector3(s*length*t,.087*t*t+.035*sin(t*PI),.72*t*t*t-.17*t)
+	for j in Drive.CUTS.size():
+		var t: float = Drive.CUTS[j]
+		var w: float = Drive.WIDTHS[j]
+		var origin := Drive.spar(i+(2 if s>0 else 0),t)
 		var h := (.085-.053*t)
 		var row: Array[Vector3] = [origin+Vector3(0,0,-w),origin+Vector3(0,h,-w*.48),origin+Vector3(0,h*.8,w*.77),origin+Vector3(0,-h*.47,w),origin+Vector3(0,-h*.92,-w*.78)]
 		if j>0:
@@ -250,7 +248,7 @@ func animate(f: Flight, dt: float) -> void:
 				beat[index]=lerp_angle(beat[index],d.blade_phase[index],1.-exp(-dt*6.))
 			var ahead:=wrapf(beat[index]-d.blade_phase[index],-PI,PI)/(TAU*maxf(.05,d.individual_rate(index)))
 			var wear:=1.-minf(blade.health,minf(blade.hinge,blade.motor))
-			var torn:=1.-smoothstep(.45,.95,wear)*.42
+			var torn:=blade.reach()
 			var arc:=d.arc(ch,f.span)
 			arc=Vector2(arc.x,arc.x+(arc.y-arc.x)*blade.quality)
 			shiver+=haze*d.stroke*sin(beat[index])*.125
@@ -258,7 +256,7 @@ func animate(f: Flight, dt: float) -> void:
 			# A damaged crank drives its blades unevenly: a small flutter on top of the beat.
 			var flutter := wear*wear*.0022*sin(phase_clock*(29.+ch*3.)+tier*1.7)
 			wing.set_instance_shader_parameter("flex",d.flex(ch,layer,f.span,ahead)+flutter)
-			wing.set_instance_shader_parameter("wear",wear)
+			wing.set_instance_shader_parameter("wear",1.-blade.health)
 			wing.set_instance_shader_parameter("smear",haze)
 			wing.material_override=veil if haze>.03 else metal
 			wing.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if haze>.03 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON

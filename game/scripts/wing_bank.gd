@@ -59,6 +59,11 @@ class Blade:
 			force=Vector3.ZERO
 			state=State.DESTROYED
 
+	## Only physical damage tears the tip off. Motor or hinge loss can
+	## stop a stroke without shortening the blade.
+	func reach() -> float:
+		return 0. if broken else 1.-smoothstep(.45,.95,1.-health)*.42
+
 	func repair() -> void:
 		health=1.
 		hinge=1.

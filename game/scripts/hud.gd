@@ -115,9 +115,9 @@ func _airframe() -> void:
 		var sign_x := -1. if i<2 else 1.
 		var offset := 1. if (i&1)==0 else -1.
 		var root := p+Vector2(sign_x*6,offset*3.)
-		var actual := f.drive.opening(i,f.span) if run.profile.options.motion_hud else .14
-		var angle := .072+actual*.88
-		for tier in [-1.,1.]:
+		for tier: float in [-1.,1.]:
+			var actual := f.drive.opening(i,f.span,0.,-tier) if run.profile.options.motion_hud else .14
+			var angle := .072+actual*.88
 			var theta := lerpf(1.39,tier*angle+offset*.12,smoothstep(0.,1.,f.span))
 			var dir := Vector2(sign_x*cos(theta),sin(theta))
 			var pivot := root+Vector2(0.,tier*5.5)
@@ -125,7 +125,7 @@ func _airframe() -> void:
 			var tint:=color if offset>0. else Color(color,.67)
 			if blade.quality<.95: tint=PEACH if blade.quality>.42 else RED
 			if not blade.broken:
-				segment(pivot,pivot+dir*(40.-2.34*offset),tint,2.32)
+				segment(pivot,pivot+dir*(40.-2.34*offset)*blade.reach(),tint,2.32)
 			else: label(MONO,"×",pivot.x+dir.x*24.,pivot.y+dir.y*24.+6.,19,RED,MID,23.)
 			draw_circle(pivot,1.8,paper)
 	segment(p+Vector2.UP*15,p+Vector2.DOWN*18,paper,3.5)
@@ -246,10 +246,19 @@ func _part_ink(i: int) -> Color:
 func _parts(c: Vector2) -> void:
 	if f.worst_part(.98)<0:
 		return
-	for ch in 4:
-		var s := -1. if ch<2 else 1.
-		var dy := -9. if (ch&1)==0 else 9.
-		draw_line(c+Vector2(s*7,dy),c+Vector2(s*36,dy-s*0.+(-3. if (ch&1)==0 else 3.)),_part_ink(ch),4.)
+	for blade in f.wings.blades:
+		var sign_x := -1. if blade.id<4 else 1.
+		var front := -1. if (blade.id&2)==0 else 1.
+		var dy := front*9.+(-3. if (blade.id&1)==0 else 3.)
+		var base := c+Vector2(sign_x*7.,dy)
+		var axis := Vector2(sign_x*29.,front*5.)
+		var level := minf(blade.health,minf(blade.hinge,blade.motor))
+		var ink := Color(RED,.65+.35*blink) if level<.35 else (PEACH if level<.95 else Color(paper,.72))
+		if blade.broken:
+			draw_line(base,base+axis*.39,RED,2.5,true)
+			draw_line(base+axis*.67,base+axis,Color(RED,.46),2.5,true)
+		else:
+			draw_line(base,base+axis*blade.reach(),ink,2.5,true)
 	draw_rect(Rect2(c+Vector2(-5,-24),Vector2(10,38)),_part_ink(Flight.HULL))
 	draw_line(c+Vector2(0,14),c+Vector2(0,30),_part_ink(Flight.TAIL),3.)
 	draw_line(c+Vector2(-9,32),c+Vector2(9,32),_part_ink(Flight.TAIL),3.)

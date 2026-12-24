@@ -239,9 +239,9 @@ func warning_text() -> String:
 	if f.span<.44:
 		return "즉시 날개 전개" if f.height<80.+absf(f.vel.y)*1.4 else "양력 상실"
 	if f.strike_cooldown>.0:
-		return "날개 접촉   ·   수평 회복"
+		return "꼬리 충돌   ·   자세 확인" if f.last_part==Flight.TAIL else "날개 접촉   ·   수평 회복"
 	if f.tip_clearance<1.8 and absf(f.bank)>.16 and f.speed>7.:
-		return "날개 끝 지상고 주의"
+		return "날개 지상고 주의"
 	if f.height<16. and f.gear<.4 and f.vel.y< -1.7:
 		return "착륙 장치 확인"
 	if f.vel.y < -12. and f.height < 8. + pow(f.vel.y,2.)/27.:

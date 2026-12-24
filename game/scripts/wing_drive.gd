@@ -5,6 +5,9 @@ extends RefCounted
 ## Rotational controls use cycle-averaged power and pitch, never render frames.
 const STATIONS := [-1.21, 1.24]
 const LENGTHS := [12.86, 12.22]
+## Shared by the mesh and the swept contact surface. Z is the chord axis.
+const CUTS := [.063,.146,.265,.55,.817,.841,.932,.988,1.]
+const WIDTHS := [.163,.39,.511,.478,.377,.363,.281,.132,.024]
 const ROOT_Y := .53
 const GAP := .665
 const HOVER_TILT := .776
@@ -153,11 +156,14 @@ func blade_local(ch: int, layer: float, span: float, offset := 0.) -> Transform3
 	var chord := Basis(Vector3.RIGHT,feather(ch,layer,span,offset))
 	return Transform3D(hinge*chord,Vector3(side(ch)*.32,layer*GAP,0.))
 
+static func spar(ch: int, fraction: float, bend := 0.) -> Vector3:
+	var x: float = LENGTHS[ch&1]*fraction
+	var y := .087*fraction*fraction+.035*sin(fraction*PI)+x*x*bend
+	var z := .72*fraction*fraction*fraction-.17*fraction
+	return Vector3(side(ch)*x,y,z)
+
 func tip(ch: int, layer: float, span: float, speed: float, fraction:=1.) -> Vector3:
-	var x:float=LENGTHS[ch&1]*fraction
-	var y:=.087*fraction*fraction+.035*sin(fraction*PI)+x*x*flex(ch,layer,span)
-	var z:=.72*pow(fraction,3.)-.17*fraction
-	return yoke(ch,span,speed)*blade_local(ch,layer,span)*Vector3(side(ch)*x,y,z)
+	return yoke(ch,span,speed)*blade_local(ch,layer,span)*spar(ch,fraction,flex(ch,layer,span))
 
 func flex(ch: int, layer: float, span: float, offset := 0.) -> float:
 	var t := blade_angle(ch,layer,offset)

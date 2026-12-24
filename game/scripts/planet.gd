@@ -13,84 +13,101 @@ const NAMES := ["여명 기지", "적벽 관측소", "백야 고원", "유리 �
 const PAD_RADIUS := 28.0
 const PAD_HEIGHT := 0.38
 var bytes: PackedByteArray
-var structures: Array[Dictionary] = []
+var structures: Array[AABB] = []
 var rocks: Dictionary = {}
 
 func register_structure(center: Vector3, size: Vector3) -> void:
 	var box := AABB(center-.5*size,size)
-	structures.append({"box":box,"camera":box.grow(.4),"contact":box.grow(.82),"center":center,
-		"radius":size.length()*.5+3.})
+	structures.append(box)
 
 func camera_guard(pivot: Vector3, eye: Vector3) -> Vector3:
-	var best := eye
-	var reach := eye.distance_to(pivot)
-	for entry in structures:
-		if pivot.distance_to(entry.center)>entry.radius+reach:
+	# Pull the boom in at the nearest crossing, including stones between
+	# pivot and eye that were outside the camera's own streaming cell.
+	var hit: Variant = first_hit(pivot,eye,nearby(pivot,eye,.4),.4)
+	if hit is Vector3:
+		if pivot.distance_squared_to(hit)<.01:
+			return pivot+(eye-pivot).limit_length(.1)
+		return hit.lerp(pivot,.06)
+	return eye
+
+## The largest generated secondary rock can spill across its source tile.
+## Include scatter and radius when picking tiles, even for long sight lines.
+const TILE_MARGIN := 138.
+
+func nearby(a: Vector3, b: Vector3, reach: float) -> Array:
+	var targets := []
+	var lo := a.min(b)-Vector3.ONE*reach
+	var hi := a.max(b)+Vector3.ONE*reach
+	var bounds := AABB(lo,hi-lo).grow(.001)
+	for box in structures:
+		if bounds.intersects(box):
+			targets.append(box)
+	if rocks.is_empty():
+		return targets
+	var first := _chunk(lo-Vector3.ONE*TILE_MARGIN)
+	var last := _chunk(hi+Vector3.ONE*TILE_MARGIN)
+	# A long ray usually crosses mostly unloaded terrain. Limit the search
+	# to loaded cells then, rather than walking the empty desert.
+	if (last.x-first.x+1)*(last.y-first.y+1)>24:
+		for key: Vector2i in rocks:
+			if key.x>=first.x and key.x<=last.x and key.y>=first.y and key.y<=last.y:
+				_collect(rocks[key],bounds,targets)
+	else:
+		for i in range(first.x,last.x+1):
+			for j in range(first.y,last.y+1):
+				var key := Vector2i(i,j)
+				if rocks.has(key):
+					_collect(rocks[key],bounds,targets)
+	return targets
+
+func _collect(solids: Array, bounds: AABB, targets: Array) -> void:
+	for rock: Vector4 in solids:
+		if rock.y+rock.w<bounds.position.y or rock.y-rock.w>bounds.end.y:
 			continue
-		var hit: Variant = entry.camera.intersects_segment(pivot,best)
-		if hit is Vector3:
-			best = hit.lerp(pivot,.06)
-	for stone_center in near_rocks(eye):
-		var d: Vector3 = eye-Vector3(stone_center.x,stone_center.y,stone_center.z)
-		if d.length_squared()<pow(stone_center.w+1.0,2.):
-			best.y = maxf(best.y,stone_center.y+stone_center.w+1.)
+		var center := Vector3(rock.x,rock.y,rock.z)
+		if center.distance_squared_to(center.clamp(bounds.position,bounds.end))<=rock.w*rock.w:
+			targets.append(rock)
+
+## Earliest entry, including segments ending inside a rock and starts in contact.
+static func entry(a: Vector3, b: Vector3, solid: Variant, padding: float) -> Variant:
+	if solid is AABB:
+		var box: AABB = solid.grow(padding)
+		if box.has_point(a):
+			return a
+		return box.intersects_segment(a,b)
+	var center := Vector3(solid.x,solid.y,solid.z)
+	var offset := center-a
+	var radius: float = solid.w+padding
+	var c := offset.length_squared()-radius*radius
+	if c<=0.:
+		return a
+	var delta := b-a
+	var len2 := delta.length_squared()
+	var along := offset.dot(delta)
+	if along<=0. or len2<1e-12:
+		return null
+	var closest := delta*(along/len2)
+	var disc := radius*radius-offset.distance_squared_to(closest)
+	if disc<0.:
+		return null
+	var fraction := c/(along+sqrt(disc*len2))
+	return a+delta*fraction if fraction<=1. else null
+
+static func first_hit(a: Vector3, b: Vector3, targets: Array, padding: float) -> Variant:
+	var best: Variant = null
+	for solid in targets:
+		var point: Variant = entry(a,b,solid,padding)
+		if point is Vector3:
+			b = point
+			best = point
 	return best
 
 func obstacle(a: Vector3, b: Vector3, margin := true) -> Variant:
-	var path := a.distance_to(b)
-	var best: Variant = null
-	for e in structures:
-		if a.distance_to(e.center)>e.radius+path:
-			continue
-		var box: AABB = e.contact if margin else e.box
-		var hit: Variant = box.intersects_segment(a,b)
-		if hit is Vector3:
-			path = a.distance_to(hit)
-			b = hit
-			best = hit
-	# Rocks are swept along the whole step (no skipping at speed) and searched in
-	# the chunks around both ends, so a stone just across a chunk edge is found.
-	var chunks := {}
-	for end in [a,b]:
-		for dx in [-1,0,1]:
-			for dz in [-1,0,1]:
-				chunks[_chunk(end)+Vector2i(dx,dz)]=true
-	var seg := b-a
-	var span := seg.length()
-	var dir := seg/span if span>1e-6 else Vector3.ZERO
-	for chunk in chunks:
-		for rock in rocks.get(chunk,[]):
-			var center := Vector3(rock.x,rock.y,rock.z)
-			var r: float = rock.w+(.85 if margin else 0.)
-			var along := clampf((center-a).dot(dir),0.,span)
-			var miss := a+dir*along
-			if miss.distance_squared_to(center) >= r*r:
-				continue
-			# Entry point of the segment into the sphere.
-			var back := sqrt(maxf(0.,r*r-miss.distance_squared_to(center)))
-			var hit := a+dir*maxf(0.,along-back)
-			if a.distance_to(hit)<=path:
-				path = a.distance_to(hit)
-				best = hit
-	return best
-
-## Any structure or streamed rock within `reach` of p. A cheap gate for extra probes.
-func clutter(p: Vector3, reach: float) -> bool:
-	for e in structures:
-		if p.distance_to(e.center)<e.radius+reach:
-			return true
-	for dx in [-1,0,1]:
-		for dz in [-1,0,1]:
-			for rock in rocks.get(_chunk(p)+Vector2i(dx,dz),[]):
-				if p.distance_to(Vector3(rock.x,rock.y,rock.z))<rock.w+reach:
-					return true
-	return false
+	var padding := .85 if margin else 0.
+	return first_hit(a,b,nearby(a,b,padding),padding)
 
 func _chunk(p: Vector3) -> Vector2i:
 	return Vector2i(floori(p.x/256.),floori(p.z/256.))
-
-func near_rocks(p: Vector3) -> Array:
-	return rocks.get(_chunk(p),[])
 
 func _init() -> void:
 	bytes = FileAccess.get_file_as_bytes("res://assets/world/land.bin")
