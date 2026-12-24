@@ -59,6 +59,7 @@ var smoke_budget := 0.
 var worm_budget := 0.
 var grounded := false
 var wash := 0.
+var scrape_budget:=0.
 var part_budget := PackedFloat32Array([0.,0.,0.,0.,0.,0.])
 const Burrow = preload("res://scripts/burrow.gd")
 const WingDrive = preload("res://scripts/wing_drive.gd")
@@ -101,6 +102,11 @@ func create(p: Planet, grain: Texture2D) -> void:
 		light_nodes.append(light)
 
 func reset() -> void:
+	scrape_budget=0.
+	near_budget=0.
+	grounded=false
+	wash=0.
+	part_budget.fill(0.)
 	free_list.append_array(active)
 	active.clear()
 	mm.visible_instance_count=0
@@ -250,8 +256,28 @@ func _surface_gates(worm) -> Array[Vector4]:
 		above=now
 	return out
 
+func _scrape(dt:float,f:Flight) -> void:
+	if not f.on_ground or f.speed<1.6 or f.dead: return
+	var ground:=Vector2(f.pos.x,f.pos.z)
+	if ground.distance_to(Planet.SITES[world.closest_site(f.pos)])<Planet.PAD_RADIUS+4.: return
+	var belly:=f.gear<.72
+	var pressure:=smoothstep(1.6,12.,f.speed)
+	scrape_budget+=dt*amount*pressure*(128. if belly else 85.)
+	while scrape_budget>=1.:
+		scrape_budget-=1.
+		var side:=1. if rng.randf()<.5 else -1.
+		var z:=(rng.randf_range(-1.6,1.6) if belly else (2.03 if rng.randf()<.5 else -2.9))
+		var p:=f.pos+f.axes*Vector3(side*(.69 if belly else 1.7),0.,z)
+		p.y=world.ground(p)+.13
+		var throw:=f.vel*.28+f.axes.x*side*rng.randf_range(.6,1.9)+Vector3.UP*rng.randf_range(.4,1.45)
+		if (belly or f.gear<.92) and rng.randf()<.11:
+			_add(p,throw+_random(2.,1.,2.),SPARK,.083,0.,.29,PALE,1.,6.,.34)
+		else:
+			_add(p,throw,DUST,.39,1.51 if belly else 1.,.59,SAND.lerp(CLOUD,.47),.52*pressure,1.,.69)
+
 func _atmosphere(dt: float,s: Session,cam: Rig) -> void:
 	var f := s.f
+	_scrape(dt,f)
 	# Downwash reaches the full 30 m the manual promises, thinning gradually.
 	var proximity := pow(1.-smoothstep(2.,32.,f.height),.7)
 	wash = proximity*clampf(f.lift_fraction*.83+f.speed*.01+f.freq*.064,0.,1.47)

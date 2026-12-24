@@ -31,6 +31,7 @@ $Tests = @(
     @{Name="response"},
     @{Name="spectacle"},
     @{Name="terrain_rocks"},
+    @{Name="imprints"},
     @{Name="allocation"},
     @{Name="control_limits"; Args=@((Join-Path $Results "control_limits.csv"))},
     @{Name="systems"},

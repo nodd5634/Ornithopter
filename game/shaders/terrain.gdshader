@@ -14,6 +14,10 @@ uniform vec2 sand_offset = vec2(0.);
 uniform float sand_strength = 0.;
 // Rotor wash on the sand: x, z, strength and metres travelled.
 uniform vec4 wash = vec4(0.);
+uniform int stamp_count=0;
+uniform vec4 stamp_pose[16];
+uniform vec4 stamp_flow[16];
+uniform vec4 stamp_rect;
 const vec2 DOWNWIND = vec2(.96,-.28);
 varying vec3 wp;
 varying vec3 wn;
@@ -68,6 +72,45 @@ void vertex(){
 		shade = max(shade, smoothstep(sun_dir.y-.07,sun_dir.y+.04,wall));
 	}
 	terrain_data = vec3(survey_value.b,survey_value.a,shade);
+}
+
+// The swept rectangle is the intersection of three pairs of half planes.
+// This also works for a sideways skid without rotating the shoe to face it.
+float skid(vec2 point, vec2 extent, vec2 stroke, vec2 axis) {
+	vec2 sides=abs(point)-extent-abs(stroke);
+	return max(max(sides.x,sides.y),abs(dot(point,axis))-dot(extent,abs(axis)));
+}
+
+vec3 compression(vec2 uv, float irregularity) {
+	float deep=0.;
+	float berm=0.;
+	float ridges=0.;
+	for (int i=0;i<stamp_count;i++) {
+		vec4 pose=stamp_pose[i];
+		vec2 r=uv-pose.xy;
+		if (dot(r,r)>81.) continue;
+		vec4 flow=stamp_flow[i];
+		vec2 side=pose.zw;
+		vec2 q=vec2(dot(r,side),dot(r,vec2(-side.y,side.x)));
+		vec2 axis=dot(flow.xy,flow.xy)>.00001 ? normalize(vec2(-flow.y,flow.x)) : vec2(1.,0.);
+		float d=100.;
+		float flute=0.;
+		if (flow.w>.5) {
+			d=skid(q+vec2(0.,.68),vec2(.82,2.47),flow.xy,axis);
+			flute=cos(q.x*17.);
+		} else {
+			for(int k=0;k<4;k++){
+				vec2 v=q-vec2(k<2?-1.7:1.7,k%2==0?-2.9:2.03);
+				d=min(d,skid(v,vec2(.187,.84),flow.xy,axis));
+			}
+			flute=cos((abs(q.x)-1.7)*56.);
+		}
+		d+=irregularity*.105;
+		float dip=(1.-smoothstep(-.08,.045,d))*flow.z;
+		if(dip>deep){ deep=dip; ridges=flute; }
+		berm=max(berm,(1.-smoothstep(.012,.162,abs(d-.094)))*flow.z);
+	}
+	return vec3(deep,berm,ridges);
 }
 
 void fragment(){
@@ -152,6 +195,14 @@ void fragment(){
 			sheet = max(sheet,smoothstep(.42,.72,ray)*wash.z*smoothstep(5.,16.,r)*(1.-smoothstep(18.,60.,r)));
 		}
 		surface = mix(surface,vec3(.80,.61,.42),sheet*.55*(1.-stone));
+	}
+	if (stamp_count>0 && dist<118. && stone<.94 && all(greaterThan(uv,stamp_rect.xy)) && all(lessThan(uv,stamp_rect.zw))) {
+		vec3 print_data=compression(uv,small_tex.g-.5);
+		float depth=print_data.x*(1.-stone);
+		float rim=print_data.y*(1.-stone);
+		float fade=1.-smoothstep(52.,118.,dist);
+		surface *= 1.+fade*(rim*.30-depth*(.51+print_data.z*.071));
+		sand_n *= 1.-depth*.85;
 	}
 	vec2 rock_n = (cliff.gb-.5)*.42 + (medium_tex.gb-.5)*.39;
 	// Ledge relief: tilt the face normal up on lips and down under overhangs.

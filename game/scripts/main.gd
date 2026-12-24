@@ -14,6 +14,7 @@ const Session = preload("res://scripts/sortie.gd")
 const HUD = preload("res://scripts/hud.gd")
 const ConflictView = preload("res://scripts/conflict_view.gd")
 const Wake = preload("res://scripts/wake.gd")
+const Imprints=preload("res://scripts/imprints.gd")
 const Plumes = preload("res://scripts/plumes.gd")
 const Events = preload("res://scripts/world_events.gd")
 const Soundscape = preload("res://scripts/soundscape.gd")
@@ -34,6 +35,7 @@ var layer := CanvasLayer.new()
 var hud := HUD.new()
 var combat_view := ConflictView.new()
 var fx := Plumes.new()
+var imprints:=Imprints.new()
 var wake := Wake.new()
 var scenery := Events.new()
 var sound := Soundscape.new()
@@ -155,6 +157,7 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 	combat_view.clear_all()
 	fx.reset()
 	wake.reset()
+	imprints.reset()
 	sound.silence()
 	run.begin(mode,site,height)
 	controls.practice=mode==Session.SCHOOL
@@ -201,6 +204,15 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 			run.f.hold_y=run.f.pos.y
 		if flags.has("--heading"):
 			run.f.orient(Basis(Vector3.UP,-deg_to_rad(float(arg("--heading","0.")))))
+		if flags.has("--belly"):
+			run.f.gear=0.
+			run.f.gear_target=false
+			run.f.damage_part(Flight.Part.GEAR,1.)
+		if flags.has("--slide"):
+			run.f.vel=run.f.forward*float(arg("--slide","13"))
+		if flags.has("--orbit"):
+			var angles:=arg("--orbit","0,40").split(",")
+			if angles.size()==2: cam.orbit=Vector2(deg_to_rad(float(angles[0])),deg_to_rad(float(angles[1])))
 		if flags.has("--worm") and run.worm:
 			run.worm.wake(run,Vector3.INF,true)
 			run.worm.clock=float(arg("--worm","0"))
@@ -425,6 +437,7 @@ func _physics_process(dt: float) -> void:
 	if trial:
 		trial.pilot(run,controls,dt)
 	run.tick(dt)
+	imprints.step(run.f,world,run.storm,dt)
 
 func _result_sequence(dt: float) -> void:
 	if result_delay==0.:
@@ -454,6 +467,7 @@ func _process(dt: float) -> void:
 		model.payload.sync(run.battle.rack if run.battle else null)
 		sites.animate(dt,run.hour)
 		landscape.track(f.pos)
+		imprints.publish(landscape.material,f.pos)
 		landscape.set_day(run.hour,run.storm)
 		var wash := (1.-smoothstep(2.,32.,f.height))*clampf(f.lift_fraction,0.,1.)
 		landscape.blow(f.wind,run.storm,f.pos,wash,dt)
@@ -525,6 +539,7 @@ func _process(dt: float) -> void:
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
 		var err := img.save_png(shots)
+		if flags.has("--slide"): print("IMPRINTS ",imprints.history.size()," visible ",landscape.material.get_shader_parameter("stamp_count")," ground ",run.f.on_ground," pos ",run.f.pos)
 		print("SCREEN ",err," ",img.get_size()," ",shots)
 		close_game(err)
 
