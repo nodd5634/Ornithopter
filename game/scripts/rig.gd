@@ -128,7 +128,10 @@ func _transport(f: Flight, dt: float, gain: float) -> Basis:
 		heading=lerp_angle(heading,f.yaw,minf(gain,.112))
 	return horizon
 
-func follow(f: Flight, dt: float, world: Planet, storm: float, freelook := false) -> void:
+var hoist_blend:=0.
+
+func follow(f: Flight, dt: float, world: Planet, storm: float, freelook := false, hoist:=0.) -> void:
+	hoist_blend=lerpf(hoist_blend,hoist,1. if reset else 1.-exp(-dt*3.1))
 	clock += dt
 	var fast := smoothstep(12,208,f.speed)
 	# Beating wings close to the ground shake the air; the burrower shakes the desert.
@@ -209,6 +212,11 @@ func follow(f: Flight, dt: float, world: Planet, storm: float, freelook := false
 			target_fov = 43. if mode==SIDE else 61.
 			focus = f.pos+f.forward*.81
 			view_roll = 0.
+		if hoist_blend>.001 and mode in [CHASE,SIDE] and not freelook:
+			var lateral:=Vector3(36.,3.1,-6.) if mode==SIDE else Vector3(9.,9.,30.)
+			offset=offset.lerp(pursuit*lateral*zoom,hoist_blend)
+			focus=focus.lerp(f.pos+Vector3.DOWN*minf(f.height*.41,10.),hoist_blend)
+			target_fov=lerpf(target_fov,55. if mode==SIDE else 64.,hoist_blend)
 		var eye := f.pos+offset-lead*.047
 		if mode==FILM and shot==1:
 			eye = anchor

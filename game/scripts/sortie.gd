@@ -4,6 +4,7 @@ const Planet = preload("res://scripts/planet.gd")
 const Flight = preload("res://scripts/flight.gd")
 const Command = preload("res://scripts/command.gd")
 const Profile = preload("res://scripts/profile.gd")
+const Rescue=preload("res://scripts/rescue.gd")
 const Battle = preload("res://scripts/battle.gd")
 const Burrow = preload("res://scripts/burrow.gd")
 const Course = preload("res://scripts/course.gd")
@@ -35,6 +36,7 @@ var weather_mode := 0
 var nav := 1
 var spawn := 0
 var show_nav := false
+var rescue:=Rescue.new()
 var total_distance := 0.
 var ground_timer := 0.
 var repair := 0.
@@ -68,6 +70,8 @@ func begin(selected: int, at := 0, override_height := -1.) -> void:
 	spawn=at
 	nav=(spawn+1)%Planet.SITES.size()
 	show_nav=false
+	rescue=Rescue.new()
+	if selected==FREE: rescue.configure(world)
 	c.clear()
 	f=Flight.new()
 	var altitude := 110. if mode in [FREE,CINEMA,COMBAT,SURVIVAL] else 0.
@@ -123,7 +127,7 @@ func begin(selected: int, at := 0, override_height := -1.) -> void:
 		school=School.new()
 		school.begin(self)
 	if mode==FREE:
-		notify("%s · %s 이동   %s · %s 롤   %s 상승   %s 진단   %s 조작법"%[key("left"),key("right"),key("bank_l"),key("bank_r"),key("up"),key("status"),key("help")],7.)
+		notify("%s · %s 이동   %s · %s 롤   %s 상승   %s 지도·구조   %s 조작법"%[key("left"),key("right"),key("bank_l"),key("bank_r"),key("up"),key("map"),key("help")],7.)
 	if mode==LAB:
 		notify("%s 손상 설정    %s 물리 계측    %s 다시 시작"%[key("status"),key("debug"),key("retry")],5.)
 
@@ -371,7 +375,7 @@ func _ground(dt: float) -> void:
 		repair+=dt
 		if repair>=1.5 and repair-dt<1.5:
 			var site:=world.closest_site(f.pos)
-			if f.engine_running:
+			if f.engine_running and not rescue.aboard:
 				notify(Planet.NAMES[site]+"   ·   "+key("service")+"  정비 및 무장 구성",4.)
 			if f.touchdown_count>serviced_touchdown and f.pos.distance_to(world.site_pos(site))<8.:
 				profile.data.precise_landings+=1
@@ -427,6 +431,7 @@ func tick(dt: float) -> void:
 		worm.tick(self,dt)
 	if not f.dead:
 		course.tick(self,dt)
+		if rescue.active: rescue.tick(self,dt)
 		if school:
 			school.tick(self,dt)
 	checkup-=dt

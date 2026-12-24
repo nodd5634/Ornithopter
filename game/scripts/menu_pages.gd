@@ -8,9 +8,9 @@ const MANUAL := [
 	["날개와 급강하","위아래 날개가 모이고 벌어지며 호버와 순항 사이에서 구동축이 기울어집니다. 날개를 접으면 양력이 사라집니다. 다시 펴고 기수를 수평으로 맞추세요."],
 	["착륙과 정비","평지 위에서 속도를 낮춰 기어를 내리고 가속 없이 하강하세요. 고도 유지가 켜져 있으면 자동 감속합니다. 착륙장에서 1.5초간 정지한 뒤 정비 키로 격납고를 여세요."],
 	["조종석과 카메라","추적, 조종석, 자유 관찰, 시네마틱, 측면, 하부 순으로 전환됩니다. 자유 관찰에서는 마우스로 궤도를 바꾸고 휠로 거리를 조절합니다."],
-	["항법과 날씨","지도에서 기지를 선택하면 비행 화면에 방향과 거리가 표시됩니다. 자유 비행과 시네마틱에서 시간대, 모래폭풍과 잠행종을 직접 바꿀 수 있습니다."]]
+	["항법과 구조","자유 비행 지도에서 기지를 고르고 구조를 수락하세요. 신호 위 9~24 m에서 5초간 호버링한 뒤 같은 기지에 착륙합니다."]]
 const TACTICS := [
-	["표적 선택","표적을 선택해 기수 앞에 유지하면 원이 차오릅니다. 엄폐한 표적은 추적할 수 없습니다. 스틱 또는 마우스로 기수를 돌리세요."],
+	["표적 선택","표적을 선택해 기수 앞에 유지하면 원이 차오릅니다. 엄폐한 표적은 추적할 수 없습니다. 청록색 작은 원은 기관포 예상 조준점입니다."],
 	["주 무장","기수 기관포는 좌우 교대로 발사합니다. 정비 격납고에서 표준탄과 중탄을 바꿀 수 있습니다. 기관포를 모두 떼면 장착된 레이저가 주 무장이 됩니다."],
 	["보조 무장","전환 키로 보조 무장을 고르세요. 내부 무장은 한 번 누르면 문이 열리고 발사됩니다. 유도탄은 표적 추적이 필요하며 폭탄은 기체 속도를 이어받습니다."],
 	["위협 대응","유도탄이 접근하면 플레어를 방출하세요. 실드는 한 번 눌러 요청합니다. 대기속도 108 m/s를 넘으면 차단되고 84 m/s 아래에서 복원됩니다. 느린 물체는 통과합니다."],
@@ -88,6 +88,33 @@ func _project(point: Vector2,offset: Vector2, side: float) -> Vector2:
 	var norm:=point/Planet.LENGTH+Vector2.ONE*.5
 	return offset+norm*side
 
+func _rescue_info(corner:Vector2,side:float,current:Vector2) -> void:
+	var job:=s.rescue
+	var idx:=job.site if job.active else focus
+	var point:=Session.Rescue.SIGNALS[idx]
+	var station:=_project(Planet.SITES[idx],corner,side)
+	var pod:=_project(point,corner,side)
+	var accent:=ICE if job.active else PEACH
+	if job.active: draw_dashed_line(current,station if job.aboard else pod,accent,1.9,6.,true,true)
+	draw_dashed_line(station,pod,Color(accent,.69),1.6,4.,true,true)
+	if not job.aboard:
+		draw_circle(pod,11.,INK)
+		arc(pod,11.,accent,1.7)
+		for axis in [Vector2.RIGHT,Vector2.DOWN]:
+			segment(pod-axis*6.,pod+axis*6.,accent,2.7)
+	var code:="RB" if pad_used else ("F6" if profile.bindings.map==KEY_R else "R")
+	var action:="구조 수락" if not job.active else ("귀환 안내" if job.aboard else "임무 취소")
+	var best:int=profile.data["rescue_%d"%idx]
+	var record:="최고 %.1f초"%(best*.001) if best>0 else "구조 %d회"%profile.data.rescues
+	var line:String="구조 신호   /   "+Planet.NAMES[idx]+"   ·   "+Session.Rescue.CREW[idx]
+	if job.active: line=("탑승 완료   /   " if job.aboard else "구조 중   /   ")+Planet.NAMES[idx]+"   ·   "+clock_string(job.elapsed)
+	var x:=maxf(366.,w*.31)
+	var width:=w-464.-x
+	label(HEAD,line,x,64.,21,accent,LEFT,width)
+	var distance:=Planet.SITES[idx].distance_to(point)
+	label(KR,"편도 %.2f km   ·   최고 해발 %d m   ·   %s"%[distance*.001,ceili(job.sectors[idx]),record],x,102.,17,DISCREET,LEFT,width)
+	_button(w-433.,46.,199.,47.,code+"    "+action,false,"rescue")
+
 func _map() -> void:
 	_header("항법 지도","KHEPRI   /   SECTOR 08")
 	var side:=minf(h-229.,w*.496)
@@ -126,6 +153,7 @@ func _map() -> void:
 			arc(pos,14.+sin(play_time*3.)*2.,ink,1.4)
 		label(MONO,"%02d"%(j+1),pos.x+15.,pos.y-7,17,ink,LEFT,0,2)
 		hit(Rect2(pos-Vector2.ONE*17.,Vector2.ONE*34.),j,"poi")
+	if s.mode==Session.FREE: _rescue_info(corner,side,current)
 	arrow(current,Vector2.UP.rotated(s.f.yaw),14.,ICE)
 	arc(current,16.,Color(ICE,.59),1.3)
 	var nw:=corner+Vector2(32,40)
@@ -148,7 +176,9 @@ func _map() -> void:
 		_item_back(rect,selected)
 		label(MONO,"%02d"%(i+1),x+16,y,16,ink)
 		label(HEAD,Planet.NAMES[i],x+70.,y,20,ink)
-		if s.profile.data.sites & (1<<i):
+		if s.mode==Session.FREE and s.profile.data.sectors & (1<<i):
+			label(KR,"구조 완료",x+width*.56,y,15,PEACH,MID,122.)
+		elif s.profile.data.sites & (1<<i):
 			label(KR,"탐사 완료",x+width*.56,y,15,ICE,MID,122.)
 		label(MONO,distance_string(at.distance_to(s.f.pos)),rect.end.x-21.,y,18,ink,RIGHT,160.)
 		hit(rect,i,"poi")

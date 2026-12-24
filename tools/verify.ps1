@@ -44,6 +44,7 @@ $Tests = @(
     @{Name="combat"},
     @{Name="hit_volumes"},
     @{Name="modes"},
+    @{Name="rescue"},
     @{Name="handling_envelope"; Args=@((Join-Path $Results "handling.csv"))},
     @{Name="endurance"},
     @{Name="cockpit_flow"; Args=@("--test"); Render=$true}

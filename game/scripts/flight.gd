@@ -44,6 +44,12 @@ var equipment_mass:=0.
 var equipment_moment:=Vector3.ZERO
 var equipment_inertia:=Vector3.ZERO
 var engine_running:=true
+var cabin_mass:=0.
+const CABIN_CENTER:=Vector3(.41,.06,-1.28)
+
+func load_cabin(kg:float) -> void:
+	cabin_mass=maxf(0.,kg)
+	weigh()
 
 func set_payload(kg:float, first:Vector3, second:Vector3, drag:float) -> void:
 	equipment_mass=kg
@@ -53,9 +59,10 @@ func set_payload(kg:float, first:Vector3, second:Vector3, drag:float) -> void:
 	weigh()
 
 func weigh() -> void:
-	mass=MASS+equipment_mass
-	var sum:=equipment_moment
+	mass=MASS+equipment_mass+cabin_mass
+	var sum:=equipment_moment+CABIN_CENTER*cabin_mass
 	inertia=INERTIA+equipment_inertia
+	inertia+=(Vector3.ONE*CABIN_CENTER.length_squared()-CABIN_CENTER*CABIN_CENTER)*cabin_mass
 	broken_count=0
 	# MASS and INERTIA describe the intact, spread airframe at rest.
 	# Replace each reference contribution with its actual swept geometry.
@@ -203,6 +210,7 @@ var sweep := WingSweep.new()
 var last_blade := -1
 
 func start(world: Planet, at: Vector3, altitude := 0.0, heading := 0.0) -> void:
+	cabin_mass=0.
 	parts.fill(1.)
 	for blade in wings.blades: blade.repair()
 	dead=false

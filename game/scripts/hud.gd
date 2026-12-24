@@ -57,11 +57,12 @@ func _draw() -> void:
 		_tape(false)
 		_tape(true)
 		_condition()
-		_radar()
+		if not _precision(): _radar()
 		if run.battle!=null:
 			_ordnance()
 	elif run.battle!=null:
 		_pilot_ordnance()
+	if _precision(): _alignment()
 	_markers()
 	_messages()
 	if show_rate:
@@ -99,6 +100,14 @@ func _ident() -> void:
 	var site := run.world.closest_site(f.pos)
 	var msg := "%s   /   %s"%( [Planet.NAMES[site],run.time_string()] )
 	label(KR,msg,48,89,17,paper)
+	if run.rescue.active:
+		label(MONO,"SAR   "+clock_string(run.rescue.elapsed),47,125,19,cyan)
+		label(HEAD,"해발   %d m"%roundi(f.pos.y),198,125,17,paper)
+		var wind:=Vector2(f.wind.x,f.wind.z).rotated(-f.yaw)
+		var color:=PEACH if wind.length()>20. else paper
+		arc(Vector2(60.,152.),12.,Color(color,.58))
+		if wind.length()>.1: arrow(Vector2(60.,152.),wind,9.,color)
+		label(HEAD,"바람   %.1f m/s"%wind.length(),84,158,16,color)
 	if run.school:
 		label(HEAD,run.school.readout,47,134,20,cyan)
 		label(KR,run.key("retry")+"  단계 재진입",47,165,16,paper)
@@ -304,8 +313,67 @@ func _radar() -> void:
 			if enemy==run.battle.focus:
 				arc(mark_at,9.,PEACH,1.6)
 
+func _precision() -> bool:
+	var job:=run.rescue
+	if f.on_ground or f.dead: return false
+	if job.active:
+		return job.offset(f).length()<125. and job.altitude(f)<210.
+	if run.mode not in [Session.FREE,Session.TRAINING,Session.LAB,Session.CINEMA]: return false
+	if f.gear<.65 and not f.jammed(): return false
+	return f.height<95. and f.speed<45. and f.pos.distance_to(run.world.site_pos(run.world.closest_site(f.pos)))<107.
+
+func _alignment() -> void:
+	var job:=run.rescue
+	var pickup:=job.active and not job.aboard
+	var destination:=job.target() if job.active else run.world.site_pos(run.world.closest_site(f.pos))
+	var off:=job.offset(f) if job.active else Vector2(destination.x-f.pos.x,destination.z-f.pos.z)
+	var delta:=off.rotated(-f.yaw)
+	var speed:=Vector2(f.vel.x,f.vel.z).rotated(-f.yaw)
+	var alt:=f.pos.y-destination.y if pickup else f.height
+	var okay:=job.online if pickup else (f.gear>.95 and speed.length()<4. and f.vel.y> -3. and off.length()<22.)
+	var tolerance:=Session.Rescue.HOVER_RADIUS if pickup else Planet.PAD_RADIUS-3.
+	var ink:=cyan if okay else PEACH
+	var center:=Vector2(142.,h*.39) if inside else minimap
+	var radius:=72.
+	var zoom:=radius/maxf(tolerance*1.62,off.length()+tolerance*.6)
+	draw_circle(center,radius+2.,Color(INK,.72))
+	arc(center,radius,Color(paper,.74),1.5)
+	for i in 4:
+		var d:=Vector2.from_angle(i*PI*.5)
+		segment(center+d*radius,center+d*12.,Color(paper,.38),1.)
+	var point:=center+delta*zoom
+	var goal:=minf(tolerance*zoom,radius+1.-point.distance_to(center))
+	draw_circle(point,goal,Color(ink,.1))
+	arc(point,goal,ink,1.9)
+	if off.length()>.9: diamond(point,4.,ink,1.6)
+	# From the pilot's origin to the predicted position 1.5 seconds ahead.
+	var trend:=(speed*1.5*zoom).limit_length(radius-6.)
+	if trend.length()>3.:
+		segment(center,center+trend,paper,1.9)
+		draw_circle(center+trend,3.,paper)
+	arrow(center,Vector2.UP,8.,paper)
+	label(HEAD,"윈치 정렬" if pickup else "착륙 유도",center.x,center.y-86.,18,ink,MID,204.)
+	label(MONO,"%2.1f m   /   %+.1f m/s"%[off.length(),f.vel.y],center.x,center.y+94,15,paper,MID,232.)
+	if pickup:
+		var guide:=center+Vector2(91.,0.)
+		segment(guide+Vector2.UP*radius,guide+Vector2.DOWN*radius,Color(INK,.72),6.)
+		segment(guide+Vector2.UP*36.,guide+Vector2.DOWN*31.5,cyan,5.)
+		var y:=clampf(72.-alt*4.5,-72.,72.)
+		arrow(guide+Vector2(6.,y),Vector2.LEFT,7.,ink)
+		label(MONO,"%.0f m"%alt,guide.x+17.,guide.y+y+5.,16,ink)
+
 func _markers() -> void:
-	if run.show_nav:
+	if run.rescue.active:
+		var job:=run.rescue
+		var point:=job.target()+Vector3.UP*1.8
+		var distance:=point.distance_to(f.pos)
+		if distance>38. and not _precision():
+			var title:String=Planet.NAMES[job.site] if job.aboard else "구조 신호"
+			world_pin(point,title+"   "+distance_string(distance),cyan,14.)
+		elif not cam.is_position_behind(point) and job.offset(f).length()>11.:
+			var p:=cam.unproject_position(point)/ratio
+			if p.y<h-171.: diamond(p,11.,cyan,2.)
+	if run.show_nav and not _precision() and not (run.rescue.active and run.rescue.aboard and run.nav==run.rescue.site):
 		var dest := run.destination()+Vector3.UP*5.
 		var text: String = Planet.NAMES[run.nav]+"   "+distance_string(f.pos.distance_to(dest))
 		world_pin(dest,text,cyan,12.)
@@ -395,19 +463,24 @@ func world_pin(at: Vector3, msg: String, ink: Color, r: float) -> void:
 	if behind:
 		p=mid-(p-mid)
 	var extent := Vector2(w*.5-277.,h*.30)
+	if run.rescue.active: extent.y=h*(.19 if not inside else .205)
 	var norm := (p-mid)/extent
+	var lower_arrow:=false
 	if norm.length()>1. or behind:
 		if norm.length_squared()<.0001:
 			norm=Vector2.DOWN
 		var unit := norm.normalized()
 		p=mid+unit*extent
+		lower_arrow=unit.y>.48
 		arrow(p,unit,12.,ink)
 		p-=unit*25.
 	else:
 		diamond(p,r+1.,Color(INK,.64),3.)
 		diamond(p,r,ink,1.9)
 	if not msg.is_empty():
-		label(HEAD,msg,p.x,p.y+33,15,ink,MID,249.)
+		var y:=p.y+(58. if lower_arrow else 33.)
+		if run.rescue.active and inside and y<h*.35: y=maxf(y,259.)
+		label(HEAD,msg,p.x,y,15,ink,MID,249.)
 
 func _ordnance() -> void:
 	var b=run.battle
@@ -469,7 +542,7 @@ func _parking() -> void:
 		meter(mid.x-176,y+(40 if tall else 13),352,3,gauge,accent)
 
 func _messages() -> void:
-	if f.on_ground and not f.dead:
+	if f.on_ground and not f.dead and run.rescue.secure<=0.:
 		_parking()
 	if not run.warning.is_empty():
 		var a := .82+.18*blink

@@ -39,7 +39,8 @@ func set_screen(page: int) -> void:
 		MAP:
 			load_chart()
 			focus=s.nav if s.show_nav else s.world.closest_site(s.f.pos)
-			landing_available=s.mode in [Session.FREE,Session.CINEMA]
+			landing_available=s.mode in [Session.FREE,Session.CINEMA] and not s.rescue.active
+			if s.rescue.active: focus=s.rescue.site
 		RESULT:
 			origin=RESULT
 	queue_redraw()
@@ -304,6 +305,7 @@ func _pointer(e: InputEvent) -> void:
 		"select","reset","apply","reset_keys","select_site":_select()
 		"tab":_go_tab(area.index)
 		"back":_back()
+		"rescue":request.emit("rescue",focus)
 		"travel":request.emit("travel",focus)
 		"clear":request.emit("nav",-1)
 		"poi":
@@ -373,7 +375,13 @@ func navigate(e: InputEvent) -> void:
 				if state==MAP:
 					_back()
 			JOY_BUTTON_LEFT_SHOULDER:_go_tab(tab-1)
-			JOY_BUTTON_RIGHT_SHOULDER:_go_tab(tab+1)
+			JOY_BUTTON_RIGHT_SHOULDER:
+				if state==MAP and s.mode==Session.FREE: request.emit("rescue",focus)
+				else: _go_tab(tab+1)
+				return
+	if state==MAP and s.mode==Session.FREE and key==(KEY_F6 if profile.bindings.map==KEY_R else KEY_R):
+		request.emit("rescue",focus)
+		return
 	if key==profile.bindings.map and state==MAP and not pad_used:
 		_back()
 		return

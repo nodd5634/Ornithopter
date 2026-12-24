@@ -38,6 +38,7 @@ var fx := Plumes.new()
 var imprints:=Imprints.new()
 var wake := Wake.new()
 var scenery := Events.new()
+var rescue_view:=preload("res://scripts/rescue_view.gd").new()
 var sound := Soundscape.new()
 var showcase := Showcase.new()
 var menu := Menu.new()
@@ -96,6 +97,8 @@ func _ready() -> void:
 	wake.create(landscape.grain)
 	add_child(scenery)
 	scenery.create(landscape.grain,landscape.material,model.metal)
+	add_child(rescue_view)
+	rescue_view.create(model.metal)
 	add_child(sound)
 	sound.create(profile)
 	add_child(cam)
@@ -204,6 +207,11 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 			run.f.hold_y=run.f.pos.y
 		if flags.has("--heading"):
 			run.f.orient(Basis(Vector3.UP,-deg_to_rad(float(arg("--heading","0.")))))
+		if flags.has("--rescue") and run.rescue.start(run,clampi(int(arg("--rescue","0")),0,7)):
+			if flags.has("--hoist"):
+				run.f.pos=run.rescue.signal_point+Vector3.UP*float(arg("--hoist","17"))
+				run.f.hold_y=run.f.pos.y
+				run.f.height=run.f.pos.y-world.surface(run.f.pos)-Flight.BELLY
 		if flags.has("--belly"):
 			run.f.gear=0.
 			run.f.gear_target=false
@@ -400,6 +408,16 @@ func _menu_action(action: String, payload: int) -> void:
 			if run.battle:
 				run.battle.assisted=profile.options.assist_aim
 			flush_record()
+		"rescue":
+			if run.mode!=Session.FREE: return
+			if run.rescue.aboard:
+				run.show_nav=false
+				run.notify(Planet.NAMES[run.rescue.site]+" 착륙장으로 귀환",3.)
+			elif run.rescue.active:
+				run.rescue.cancel(run)
+			else:
+				run.rescue.start(run,payload)
+			_resume()
 		"nav":
 			run.show_nav=payload>=0
 			if payload>=0:
@@ -409,7 +427,7 @@ func _menu_action(action: String, payload: int) -> void:
 				run.notify("항법 목표 해제")
 			_resume()
 		"travel":
-			if run.mode in [Session.FREE,Session.CINEMA]:
+			if run.mode in [Session.FREE,Session.CINEMA] and not run.rescue.active:
 				var saved_hour:=run.hour
 				var saved_weather:=run.weather_mode
 				var saved_wind:=run.storm
@@ -436,7 +454,9 @@ func _physics_process(dt: float) -> void:
 			run.act("flare")
 	if trial:
 		trial.pilot(run,controls,dt)
+	var rescued:int=profile.data.rescues
 	run.tick(dt)
+	if rescued!=profile.data.rescues: flush_record()
 	imprints.step(run.f,world,run.storm,dt)
 
 func _result_sequence(dt: float) -> void:
@@ -479,7 +499,10 @@ func _process(dt: float) -> void:
 			trial.camera(cam)
 		if run.mode!=Session.ATTRACT:
 			cam.quake=run.worm.rumble if run.worm else 0.
-			cam.follow(f,dt,world,run.storm,controls.pressed("look"))
+			var hoist:=0.
+			if run.rescue.active and not run.rescue.aboard:
+				hoist=(1.-smoothstep(18.,65.,run.rescue.offset(f).length()))*(1.-smoothstep(24.,55.,run.rescue.altitude(f)))
+			cam.follow(f,dt,world,run.storm,controls.pressed("look"),hoist)
 		if run.battle:
 			cockpit.panel.energy=run.battle.energy
 			cockpit.panel.weapon=run.battle.SHORT[run.battle.weapon] if run.battle.weapon>=0 else "SAFE"
@@ -490,6 +513,7 @@ func _process(dt: float) -> void:
 		cockpit.update(f,dt,cam.mode==Rig.PILOT)
 		combat_view.render(run.battle,cam,cam.mode==Rig.PILOT)
 		scenery.render(run)
+		rescue_view.render(run)
 		for e in run.event_queue:
 			fx.consume(e,run,cam)
 			sound.handle(e,run)

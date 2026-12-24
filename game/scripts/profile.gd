@@ -49,7 +49,9 @@ const RANGES := {
 var path := "user://pilot.cfg"
 var options: Dictionary = DEFAULTS.duplicate(true)
 var bindings: Dictionary = KEYS.duplicate(true)
-var data := {"aerobatics":0,"acro_best":0,"combat_best":0,"survival_best":0,"lessons":0,"sorties":0,"distance":0,"sites":1,"rings":0,"precise_landings":0}
+var data := {"aerobatics":0,"acro_best":0,"combat_best":0,"survival_best":0,"lessons":0,"sorties":0,"distance":0,"sites":1,"rings":0,"precise_landings":0,
+	"rescues":0,"sectors":0,"rescue_0":0,"rescue_1":0,"rescue_2":0,"rescue_3":0,
+	"rescue_4":0,"rescue_5":0,"rescue_6":0,"rescue_7":0}
 var loadout:=[]
 var ammunition:=0
 var last_error := OK

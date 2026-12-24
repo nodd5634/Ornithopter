@@ -93,6 +93,28 @@ func _check() -> void:
 	pad(JOY_BUTTON_DPAD_DOWN)
 	pad(JOY_BUTTON_A)
 	check(action=="start" and payload==Session.SCHOOL,"pad reaches school")
+	s.begin(Session.FREE)
+	menu.set_screen(Menu.MAP)
+	key(KEY_DOWN)
+	key(KEY_R)
+	check(action=="rescue" and payload==1,"map rescue follows selection")
+	s.rescue.start(s,1)
+	menu.set_screen(Menu.MAP)
+	action=""
+	key(KEY_SPACE)
+	check(action=="" and not menu.landing_available and menu.focus==1,"contract requires real return flight")
+	pad(JOY_BUTTON_RIGHT_SHOULDER)
+	check(action=="rescue" and payload==1,"gamepad rescue command")
+	action=""
+	user.bindings.map=KEY_R
+	key(KEY_F6)
+	check(action=="rescue","alternate shortcut when R opens chart")
+	user.bindings.map=KEY_M
+	s.begin(Session.SURVIVAL)
+	menu.set_screen(Menu.MAP)
+	action=""
+	key(KEY_R)
+	check(action=="","no rescue interference in survival")
 	menu.free()
 	print("MENU %d/%d"%[total-failed,total])
 	quit(1 if failed else 0)
