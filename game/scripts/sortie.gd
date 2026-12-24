@@ -44,6 +44,7 @@ var serviced_touchdown := 0
 var tip := ""
 var tip_time := 0.
 var warning := ""
+var guard:=preload("res://scripts/path_guard.gd").new()
 var event_queue: Array[Dictionary] = []
 var checkup := 0.
 var victory := false
@@ -98,6 +99,7 @@ func begin(selected: int, at := 0, override_height := -1.) -> void:
 	tip_time=0.
 	event_queue.clear()
 	warning=""
+	guard.clear()
 	finished=false
 	victory=false
 	objective=""
@@ -263,11 +265,8 @@ func warning_text() -> String:
 		return "기어 고착  ·  수평 유지 후 동체 착륙" if f.height<24. else "기어 고착  ·  착륙장으로 복귀"
 	if f.height<16. and f.gear<.4 and f.vel.y< -1.7:
 		return "착륙 장치 확인"
-	if f.speed>41.:
-		for i in 3:
-			var p := f.pos+f.vel*(.52+.54*i)
-			if p.y-world.ground(p)<7.2:
-				return "전방 지형 주의"
+	if is_finite(guard.time): return guard.message()
+	if f.parts[Flight.Part.FCC]<.18: return "비행 컴퓨터 손상   ·   진로 경보 중단"
 	if f.wings.authority<.97 or f.parts[Flight.Part.ENGINE]<.86:
 		return f.status()+"   ·   "+key("status")+" 기체 진단"
 	if f.parts[Flight.Part.BAY]<.31: return "무장실 고장  ·  정비 필요"
@@ -437,6 +436,7 @@ func tick(dt: float) -> void:
 	checkup-=dt
 	if checkup<=0:
 		checkup=.124
+		guard.scan(f,world)
 		warning=warning_text()
 		if not warning.is_empty() and damage_alarm<=0:
 			damage_alarm=2.05

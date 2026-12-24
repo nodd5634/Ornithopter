@@ -363,6 +363,15 @@ func _alignment() -> void:
 		label(MONO,"%.0f m"%alt,guide.x+17.,guide.y+y+5.,16,ink)
 
 func _markers() -> void:
+	if is_finite(run.guard.time) and cam.mode in [Rig.CHASE,Rig.PILOT] and not cam.is_position_behind(run.guard.point):
+		var at:=cam.unproject_position(run.guard.point)/ratio
+		if Rect2(160,157,w-320,h-321).has_point(at):
+			var r:=10.+minf(1.,run.guard.time)*6.
+			var danger:=RED if run.guard.time<1.24 else PEACH
+			var tint:=Color(danger,.78+.22*blink)
+			diamond(at,r,Color(INK,.71),4.)
+			diamond(at,r,tint,2.25)
+			label(HEAD,"!",at.x,at.y+5.,15,paper,MID,16.)
 	if run.rescue.active:
 		var job:=run.rescue
 		var point:=job.target()+Vector3.UP*1.8
