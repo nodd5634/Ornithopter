@@ -455,4 +455,4 @@ func _damage_page(x:float,r:float,y:float) -> void:
 		_line_item(x+22,y+540,300,"상태",f.status(),PEACH)
 		_line_item(x+22,y+578,300,"기체 질량","%d kg"%f.mass)
 		_line_item(r+22,y+551,300,"최대 양력 / 중량","%.2f"%(f.wings.max_lift/(f.mass*Flight.WEIGHT_G)),ICE)
-		_line_item(r+22,y+591,300,"가용 제어 여유","%.0f %%"%(maxf(0.,1.-f.wings.peak)*100.))
+		_line_item(r+22,y+591,300,"추가 양력 추정","%.1f kN"%(f.wings.lift_reserve()*.001))

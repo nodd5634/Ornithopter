@@ -27,6 +27,9 @@ var narrowest:=1.
 var balance_dirty:=true
 var seized:=0
 var guarded:=0
+const CLEARANCE_ANGLE:=.31
+var dihedral:=PackedFloat64Array([0.,0.,0.,0.])
+var raised:=false
 var blade_phase:=PackedFloat64Array([0.,0.,2.51,2.51,0.,0.,2.51,2.51])
 var load_ratio:=PackedFloat32Array([0.,0.,0.,0.,0.,0.,0.,0.])
 var condition:=PackedFloat32Array([1.,1.,1.,1.,1.,1.,1.,1.])
@@ -227,7 +230,7 @@ func feather(ch: int, layer: float, span: float, offset := 0.) -> float:
 
 func blade_local(ch: int, layer: float, span: float, offset := 0.) -> Transform3D:
 	var sweep_axis := Vector3.BACK
-	var hinge := Basis(sweep_axis,side(ch)*layer*opening(ch,span,offset,layer))
+	var hinge := Basis(sweep_axis,side(ch)*(dihedral[ch]+layer*opening(ch,span,offset,layer)))
 	var chord := Basis(Vector3.RIGHT,feather(ch,layer,span,offset))
 	return Transform3D(hinge*chord,Vector3(side(ch)*.32,layer*GAP,0.))
 

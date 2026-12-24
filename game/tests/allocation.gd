@@ -122,8 +122,27 @@ func _initialize() -> void:
 	verify(f.wings.blades[0].hinge==1.,"safe recovery",f.wings.blades[0].hinge)
 	locked_sleeves()
 	mass_properties()
+	reserve()
 	print("ALLOCATION %d/%d"%[n-failed,n])
 	quit(1 if failed else 0)
+
+func reserve() -> void:
+	reset()
+	step(.5)
+	var room:=f.wings.lift_reserve()
+	verify(room>70000. and room<=f.wings.max_lift-f.wings.sum_lift.y+1.,"hover has finite balanced reserve",room)
+	f.toggle_fold()
+	step(1.)
+	verify(f.wings.lift_reserve()==0.,"zero available reserve when folded",f.wings.lift_reserve())
+	reset(850.,[0,1,2,3])
+	step(.32)
+	verify(f.wings.lift_reserve()<1.,"unilateral thrust cannot add balanced lift",f.wings.lift_reserve())
+	reset()
+	c.drive=1.
+	c.boost=true
+	c.climb=1.
+	step(.35)
+	verify(f.wings.lift_reserve()<room,"surge and climb consume shared margin",[room,f.wings.lift_reserve()])
 
 func mass_properties() -> void:
 	reset()

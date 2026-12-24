@@ -276,7 +276,7 @@ func animate(f: Flight, dt: float) -> void:
 			if fan.visible:
 				var turn := Drive.side(ch)*layer
 				fan.position=Vector3(Drive.side(ch)*.32,layer*Drive.GAP,0.)
-				fan.set_instance_shader_parameter("arc",arc*turn)
+				fan.set_instance_shader_parameter("arc",arc*turn+Vector2.ONE*Drive.side(ch)*d.dihedral[ch])
 				fan.set_instance_shader_parameter("mirror",layer)
 				fan.set_instance_shader_parameter("bend",-layer*.009*d.stroke)
 				fan.set_instance_shader_parameter("pitch",layer*minf(.56,d.stroke*1.73))

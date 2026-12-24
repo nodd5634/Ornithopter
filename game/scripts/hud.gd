@@ -119,7 +119,7 @@ func _airframe() -> void:
 		for tier: float in [-1.,1.]:
 			var actual := f.drive.opening(i,f.span,0.,-tier) if run.profile.options.motion_hud else .14
 			var angle := .072+actual*.88
-			var theta := lerpf(1.39,tier*angle+offset*.12,smoothstep(0.,1.,deployed))
+			var theta := lerpf(1.39,tier*angle+offset*.12-f.drive.dihedral[i],smoothstep(0.,1.,deployed))
 			var dir := Vector2(sign_x*cos(theta),sin(theta))
 			var pivot := root+Vector2(0.,tier*5.5)
 			var blade:=f.wings.blades[i*2+int(tier>0.)]
@@ -141,6 +141,8 @@ func _airframe() -> void:
 	if run.c.acro:
 		mode="곡예 조작"
 	var gear_text := "기어 내림" if f.gear>.89 else ("기어 이동" if f.gear>.1 else "기어 올림")
+	if f.drive.raised:
+		gear_text="익면 보호"
 	if f.jammed():
 		gear_text="기어 고착"
 	label(HEAD,"%s   ·   %s"%[mode,gear_text],w-44,109,16,PEACH if f.manual or run.c.acro or f.jammed() else paper,RIGHT,269.)

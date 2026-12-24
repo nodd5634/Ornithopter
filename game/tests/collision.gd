@@ -85,6 +85,7 @@ func _initialize() -> void:
 	check(f.last_part==Flight.TAIL, "fin collision is isolated from the hull and wings", f.last_part)
 	swept_surface(y)
 	obstacle_paths()
+	slope_approach()
 	print("COLLISION ", checks - fails, "/", checks)
 	quit(1 if fails else 0)
 
@@ -153,6 +154,36 @@ func swept_surface(y: float) -> void:
 func _gap(frame: Transform3D, craft: Flight) -> Array:
 	var p := frame*craft.drive.yoke(0,1.,0.)*Vector3(-4,0,0)
 	return [Vector4(p.x,p.y,p.z,.06)]
+
+func slope_approach() -> void:
+	# A survey point where the starboard lower wing hangs over a rise.
+	var w:=Planet.new()
+	var f:=Flight.new()
+	var c:=Command.new()
+	f.start(w,Vector3(156.,0.,-5.),15.,1.42)
+	f.gear_target=true
+	c.climb=-1.
+	var highest:=0.
+	var change:=0.
+	for j in 120*6:
+		var before:=f.drive.dihedral.duplicate()
+		f.step(DT,c,w)
+		for ch in 4:
+			highest=maxf(highest,f.drive.dihedral[ch])
+			change=maxf(change,absf(f.drive.dihedral[ch]-before[ch]))
+		if f.on_ground: break
+	check(f.on_ground and f.health>99.9 and f.strike_count==0 and highest>.03,
+		"landing assist clears a rising dune by lifting the local stroke", [f.pos,f.health,highest,f.drive.dihedral])
+	check(highest<=Flight.WingDrive.CLEARANCE_ANGLE and change<=DT*1.18+.0001,
+		"clearance trim is bounded and rate limited",[highest,change])
+	f.set_manual(true)
+	c.clear()
+	for j in 50: f.step(DT,c,w)
+	check(not f.drive.raised,"manual flight releases automatic clearance trim",f.drive.dihedral)
+	f.set_manual(false)
+	f.damage_part(Flight.Part.POWER,1.)
+	for j in 20: f.step(DT,c,w)
+	check(not f.drive.raised,"clearance servos need power",f.drive.dihedral)
 
 func obstacle_paths() -> void:
 	var w := Planet.new()

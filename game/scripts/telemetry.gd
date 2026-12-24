@@ -141,7 +141,7 @@ func _draw() -> void:
 		label(KR,state,x+93,y,15,ink)
 		label(MONO,"%4.1f Hz   %4.1f kN  %3d%%   %3d%%"%[b.rate,b.force.length()*.001,roundi(100*b.allocation),roundi(100*b.quality)],w-54,y,15,ink,RIGHT,310.)
 	cut(32,h-179,w-64,148,PANEL)
-	var info:="대기속도  %.1f m/s     지상고  %.0f m     출력 한계  %d%%     제어 여유  %.0f%%     질량  %d kg     %s"%[f.airspeed,f.height,f.power_limit*100,maxf(0.,1.-a.peak)*100.,f.mass,f.status()]
+	var info:="대기속도  %.1f m/s     지상고  %.0f m     출력 한계  %d%%     추가 양력  %.1f kN     질량  %d kg     %s"%[f.airspeed,f.height,f.power_limit*100,a.lift_reserve()*.001,f.mass,f.status()]
 	label(HEAD,info,54,h-140,18,ICE)
 	label(MONO,"ΔF  %.2f kN    ΔM  %.2f kNm    G  %.2f    MAX  %.2f ms"%[(a.target_force-a.delivered).length()*.001,a.imbalance*.001,f.g_load,peak],w-54,h-140,15,PEACH,RIGHT,601.)
 	var text:="1~8  날개 선택     −  손상     Ins  관절 고착     Del  파손     F7  엔진 제한     F8  복원 · 보급     F9  손상 시나리오     Home  위치 초기화     PgUp / PgDn  고도"

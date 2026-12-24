@@ -703,6 +703,7 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 		wanted_freq=.08+clampf(absf(throttle)*1.6+drive.limits*1.48,.0,2.35)
 		stroke=.004+wanted_freq*.028
 	drive.cycle_step(dt,wanted_freq,stroke,drive.widest,height+BELLY+support()*STRUT)
+	_clearance_trim(world,dt,ground_speed,acrobatics)
 	wings.sample(drive,wing_target,gliding)
 	freq=drive.average
 	phase=drive.phase[0]
@@ -721,6 +722,38 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	if on_ground:
 		g_load=1.
 	speed = vel.length()
+
+## Near a landing, the lowest foil may be above a rising dune even when the
+## hull is level. Predict the low end of the coming beat, then raise the local
+## stroke plane on that side within mechanical travel and slew limits.
+func _clearance_trim(world:Planet,dt:float,ground_speed:float,acrobatics:bool) -> void:
+	var assist:=not manual and aid_height and not acrobatics and parts[Part.FCC]>.27
+	var active:=assist and height<11. and (gear_target or jammed() or on_ground) and ground_speed<18. and axes.y.y>.96
+	if not active and not drive.raised: return
+	drive.raised=false
+	var lookahead:=vel*Vector3(.19,.20,.19)
+	lookahead.y=clampf(lookahead.y,-maxf(0.,height),0.)
+	for ch in 4:
+		var goal:=0.
+		var blade:=wings.blades[ch*2+1]
+		var extension:=drive.extensions[ch]
+		if active and extension>.54 and not blade.broken:
+			var hub:=Transform3D(axes,pos+lookahead)*drive.yoke(ch,extension,airspeed)
+			var side:=WingDrive.side(ch)
+			var low:=drive.arc(ch,extension).y
+			var hinge:=hub*Vector3(side*.32,-WingDrive.GAP,0.)
+			for cut:float in [.56,.82,1.]:
+				var t:=cut*blade.reach()
+				var spar:=WingDrive.spar(ch,t,-.009*drive.stroke)
+				var offset:=hub.basis*(Basis(Vector3.BACK,-side*low)*spar)
+				var p:=hinge+offset
+				var need:=world.surface(p)+(.48 if cut>=1. else .77)-p.y
+				goal=maxf(goal,need/maxf(.5,absf(spar.x)*hub.basis.y.y))
+			goal=clampf(goal,0.,WingDrive.CLEARANCE_ANGLE)*smoothstep(.54,.93,extension)
+		var travel:=dt*1.18*parts[Part.POWER]*bearings[ch]
+		if not (drive.seized & (1<<ch)):
+			drive.dihedral[ch]=move_toward(drive.dihedral[ch],goal,travel)
+		drive.raised=drive.raised or drive.dihedral[ch]>.00001
 
 func _strike() -> void:
 	var tail := sweep.blade==WingSweep.TAIL

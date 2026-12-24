@@ -154,7 +154,7 @@ func prepare(d:Drive, span:float, speed:float, rel:Vector3, spin:Vector3, center
 		b.swept_speed=b.length*.53*PI*d.stroke*d.individual_rate(b.id)*sqrt(drive_factor)*smoothstep(.54,.99,b.span)
 		var forward_flow:=maxf(0.,-b.relative.z)
 		b.flow=smoothstep(.15,1.,b.swept_speed/21.+forward_flow/62.)
-		var load_factor:=.125*drive_factor*b.flow*ratio
+		var load_factor:=.125*drive_factor*b.flow*ratio*cos(d.dihedral[ch])
 		b.cap=limits*load_factor
 		b.lower=-Vector3(b.cap.x,negative*load_factor,b.cap.z)
 		b.inv_up=Vector3.ONE/b.cap.max(Vector3.ONE*.000001)
@@ -234,13 +234,39 @@ func allocate(force:Vector3, torque:Vector3, d:Drive) -> void:
 		sum_thrust+=b.thrust
 		loading+=b.allocation*.125
 		b.allocation=sqrt(b.allocation)
-		b.margin=b.cap.y-b.request.y
+		var lateral:=b.request.x*b.inv_up.x
+		var longitudinal:=b.request.z*b.inv_up.z
+		b.margin=maxf(0.,b.cap.y*sqrt(maxf(0.,1.-lateral*lateral-longitudinal*longitudinal))-b.request.y)
 		peak=maxf(peak,b.allocation)
 		d.load_ratio[b.id]=b.allocation
 		d.condition[b.id]=b.quality
 		d.trim[b.id]=clampf((b.request.y-force.y*.125)/maxf(1.,b.cap.y),-1.,1.)
 	imbalance=(moment-torque).length()
 	vibration=clampf(imbalance/195000.+(1.-authority)*peak*.32,0.,1.)
+
+## Extra positive normal force with unchanged lateral force and no extra
+## pitch/roll moment. The dual of the bounded lift problem has two variables.
+## The minimum is at a crossing of two hinge constraints (or on a flat face).
+## Only instruments need this, so it stays outside the 120 Hz control loop.
+func lift_reserve() -> float:
+	var best:=0.
+	for b in blades:
+		if not b.broken: best+=b.margin
+	if best<=.01: return 0.
+	for i in blades.size():
+		var p:=blades[i].arm
+		for j in range(i):
+			var q:=blades[j].arm
+			var det:=p.x*q.z-p.z*q.x
+			if absf(det)<.00001: continue
+			var x:=(q.z-p.z)/det
+			var z:=(p.x-q.x)/det
+			var bound:=0.
+			for b in blades:
+				if not b.broken:
+					bound+=b.margin*maxf(0.,1.-x*b.arm.x-z*b.arm.z)
+			best=minf(best,bound)
+	return best
 
 func sample(d:Drive, target:float, glide:bool) -> void:
 	for b in blades:
@@ -249,7 +275,7 @@ func sample(d:Drive, target:float, glide:bool) -> void:
 		b.rate=d.individual_rate(b.id)
 		b.amplitude=d.stroke*b.quality*smoothstep(.54,.99,b.span)
 		b.phase=d.blade_phase[b.id]
-		b.plane=d.axis_tilt(b.span)+atan2(b.thrust.x,absf(b.lift.y)+4500.)*.23
+		b.plane=d.axis_tilt(b.span)+d.dihedral[ch]+atan2(b.thrust.x,absf(b.lift.y)+4500.)*.23
 		b.incidence=d.feather(ch,layer,b.span)
 		b.twist=d.flex(ch,layer,b.span)*b.length
 		if b.broken:

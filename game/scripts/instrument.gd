@@ -53,7 +53,7 @@ func _draw() -> void:
 		var order:=1. if ch%2==0 else -1.
 		var span:=f.drive.extensions[ch]
 		for layer:float in [-1.,1.]:
-			var angle:=lerpf(1.39,layer*(.069+f.drive.opening(ch,span,0.,-layer)*.73)+order*.097,span)
+			var angle:=lerpf(1.39,layer*(.069+f.drive.opening(ch,span,0.,-layer)*.73)+order*.097-f.drive.dihedral[ch],span)
 			var origin:=Vector2(857+sign_x*16.,125.+order*6.+layer*12.)
 			var blade:=f.wings.blades[ch*2+int(layer>0.)]
 			if not blade.broken:
