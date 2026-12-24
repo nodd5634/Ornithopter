@@ -15,6 +15,8 @@ Godot 4.6.3 stable, Forward+, Windows 11에서 `tools/verify.ps1`의 **32개 묶
 | 3D 상호작용 | 36개 통과. 지도 키, 윈치 케이블 양 끝, 인양 취소, 8곳 풍향, 정비·급탄·고착·재출격 등 |
 | 물리 내구 | 시뮬레이션 609초, 47.53 km, 내구도 100. 아래 실시간 렌더링 시험과 별도 |
 
+소스 재현 확인을 위해 `1cf9703`의 Git 아카이브를 새 경로에 풀고 Godot에서 처음부터 가져왔다. 32개 묶음이 다시 841/841을 통과했고 두 report.json이 일치했다. 이후 게임 소스는 그대로 두고 아래 기동 훈련의 계측 도구 판정을 수정했다.
+
 ### 실패를 재현하고 조정한 사례
 
 - 기존 탐색기는 능선을 통과해 보이는 방어탑을 계속 조준했다. 지형 판정 간격을 탄도와 통일한 뒤 기존 180초 제한 안에 3차 교전을 끝냈다.
@@ -45,12 +47,15 @@ Godot 4.6.3 stable, Forward+, Windows 11에서 `tools/verify.ps1`의 **32개 묶
 
 기동 계측은 시작 속도 91 m/s에서 자동 입력으로 진행했다. 복합 기동은 좌우 선회, 롤, 수납, 재전개와 제동을 연속 수행하는 경로다. 복합 기동의 최저 지상고는 224.83 m, 루프의 최대 하중은 3.49 g였다. 네 경로 모두 종료 시 내구도 100이었다. 이 짧은 시험은 렌더링과 비행 상태를 확인하기 위한 것으로 사람이 직접 조종할 때의 난이도는 평가하지 않았다.
 
+추가로 03 기동 훈련에서 20 Hz로 키 입력 이벤트를 보내 4단계를 통과했다. 첫 실행은 27.56초에 합격했지만 계측 도구가 이를 조기 종료로 처리했다. 훈련에 한해 지정 시간을 제한 시간으로 해석하고 합격 여부를 검사하도록 수정했다. 4초 제한에서 미완료를 탐지했고, 60초 제한으로는 27.53초 만에 합격했다. 내구도 100, 평균 120.00 FPS, p99 9.256 ms, 최대 하중 3.86 g였다. 일반 순항의 최소 시간 검사도 5초 실행으로 다시 확인했다.
+
 재현하려면 저장소 루트에서 Windows 패키지를 만든 뒤 아래 명령을 실행한다. 재측정할 때 `-Output`으로 서로 다른 폴더를 지정하면 기존 결과를 보존할 수 있다.
 
 ```powershell
 ./tools/measure_windows.ps1 -Seconds 602 -Preset 2 -Cap 120 -Route tour -Output artifacts/bench/tour
 ./tools/measure_windows.ps1 -Seconds 16 -Preset 2 -Cap 120 -Route reel -Output artifacts/bench/reel
 ./tools/measure_windows.ps1 -Seconds 16 -Preset 2 -Cap 120 -Route loop -Output artifacts/bench/loop
+./tools/measure_windows.ps1 -Seconds 60 -Preset 2 -Cap 120 -Route school -Mode 6 -Output artifacts/bench/school
 ```
 
 ## v0.14.0-dev.1 · 2026-12-24

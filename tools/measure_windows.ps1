@@ -32,4 +32,10 @@ $Metrics | Add-Member -NotePropertyName peak_resident_mib -NotePropertyValue ($S
 $Metrics | Add-Member -NotePropertyName peak_private_mib -NotePropertyValue ($Samples.private_mib|Measure-Object -Maximum).Maximum
 $Metrics | ConvertTo-Json | Set-Content -LiteralPath ($Prefix+".json") -Encoding UTF8
 $Metrics | ConvertTo-Json -Compress
-if($Metrics.dead -or $Metrics.real_seconds -lt ($Seconds-.01)) { throw "Stopped before the requested duration" }
+if($Metrics.dead) { throw "Aircraft lost during measurement" }
+if($Route -ceq "school") {
+    # Graduation ends this scenario. Seconds is its deadline, not a minimum runtime.
+    if($Metrics.path -cne "school" -or $Metrics.victory -ne $true) { throw "Aerobatic school not completed within the time limit" }
+} elseif($Metrics.real_seconds -lt ($Seconds-.01)) {
+    throw "Stopped before the requested duration"
+}
