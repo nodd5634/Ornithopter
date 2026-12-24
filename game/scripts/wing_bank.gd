@@ -13,6 +13,11 @@ class Blade:
 	var mount: Vector3
 	var joint: Vector3
 	var mass := 32.
+	var attached := 32.
+	var centroid := Vector3.ZERO
+	var moment2 := Vector3.ZERO
+	var reference_first := Vector3.ZERO
+	var reference_second := Vector3.ZERO
 	var length: float
 	var area := 0.
 	var health := 1.
@@ -38,6 +43,8 @@ class Blade:
 	var lower := Vector3.ZERO
 	var request := Vector3.ZERO
 	var allocation := 0.
+	var inv_up := Vector3.ZERO
+	var inv_down := 0.
 	var margin := 0.
 	var quality := 1.
 	var swept_speed := 0.
@@ -47,6 +54,25 @@ class Blade:
 		id=index
 		mount=Drive.mount(id>>1)
 		length=Drive.LENGTHS[(id>>1)&1]
+		balance(Drive.OPEN_ANGLE[(id>>1)&1])
+		reference_first=centroid*mass
+		reference_second=moment2
+
+	## Cycle-averaged mass distribution. A linearly tapering spar has
+	## density 2(1-x) on [0,1]. Integrate the remaining interval after a
+	## tip tear, so clipping the tip cannot remove the whole root mass.
+	func balance(angle:float) -> void:
+		var t:=reach()
+		var area_factor:=t*(2.-t)
+		var mean:=t*(1.-2.*t/3.)/(2.-t)
+		var variance:=t*t*(2./3.-.5*t)/(2.-t)-mean*mean
+		attached=mass*area_factor
+		var axis:=Vector3(Drive.side(id>>1)*cos(angle),0.,sin(angle))
+		var offset:=Drive.GAP if (id&1)==0 else -Drive.GAP
+		centroid=mount+Vector3.UP*offset+axis*(.32+length*mean)
+		moment2=Vector3.ONE*centroid.length_squared()-centroid*centroid
+		moment2+=(Vector3.ONE-axis*axis)*length*length*variance
+		moment2*=attached
 
 	func damage(amount:float, part:=0) -> void:
 		match part:
@@ -131,6 +157,8 @@ func prepare(d:Drive, span:float, speed:float, rel:Vector3, spin:Vector3, center
 		var load_factor:=.125*drive_factor*b.flow*ratio
 		b.cap=limits*load_factor
 		b.lower=-Vector3(b.cap.x,negative*load_factor,b.cap.z)
+		b.inv_up=Vector3.ONE/b.cap.max(Vector3.ONE*.000001)
+		b.inv_down=1./maxf(.000001,-b.lower.y)
 		max_lift+=b.cap.y
 		left_right[b.id>>2]+=b.cap.y
 		front_rear[ch&1]+=b.cap.y
@@ -177,10 +205,21 @@ func allocate(force:Vector3, torque:Vector3, d:Drive) -> void:
 			if k==0:
 				delta*=b.quality
 			b.request=(b.request+delta).clamp(b.lower,b.cap)
-			# A single wing cannot simultaneously deliver maximum surge and lift.
-			var effort:=(b.request/b.cap.max(Vector3.ONE)).length()
-			if effort>1.075:
-				b.request*=1.075/effort
+			# One available load budget in three directions. Negative incidence
+			# has a different vertical limit; use it even while manoeuvring.
+			var scaled:=b.request*b.inv_up
+			if b.request.y<0.: scaled.y=b.request.y*b.inv_down
+			var effort2:=scaled.length_squared()
+			if effort2>1.:
+				# Keep more differential lift for roll and pitch at saturation.
+				# A common thrust reduction still leaves room to control yaw.
+				var lift2:=scaled.y*scaled.y
+				var planar:=maxf(0.,effort2-lift2)
+				var vertical:=minf(1.,1./sqrt(lift2+.40*planar))
+				var horizontal:=minf(1.,sqrt(maxf(0.,1.-lift2*vertical*vertical)/maxf(.000001,planar)))
+				b.request*=Vector3(horizontal,vertical,horizontal)
+				effort2=1.
+			b.allocation=effort2
 			b.force=b.request+b.drag
 			delivered+=b.force
 			moment+=b.arm.cross(b.force)
@@ -193,10 +232,10 @@ func allocate(force:Vector3, torque:Vector3, d:Drive) -> void:
 		b.thrust=b.request-b.lift
 		sum_lift+=b.lift
 		sum_thrust+=b.thrust
-		b.allocation=(b.request/b.cap.max(Vector3.ONE)).length()
+		loading+=b.allocation*.125
+		b.allocation=sqrt(b.allocation)
 		b.margin=b.cap.y-b.request.y
 		peak=maxf(peak,b.allocation)
-		loading+=b.allocation*b.allocation*.125
 		d.load_ratio[b.id]=b.allocation
 		d.condition[b.id]=b.quality
 		d.trim[b.id]=clampf((b.request.y-force.y*.125)/maxf(1.,b.cap.y),-1.,1.)

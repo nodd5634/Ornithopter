@@ -36,6 +36,7 @@ var hull_drag:=Vector3.ZERO
 var engine_thrust:=Vector3.ZERO
 var total_force:=Vector3.ZERO
 var total_torque:=Vector3.ZERO
+var shape_torque:=Vector3.ZERO
 var actuator_budget:=1.
 var strafe_trim:=0.
 var broken_count:=0
@@ -56,13 +57,16 @@ func weigh() -> void:
 	var sum:=equipment_moment
 	inertia=INERTIA+equipment_inertia
 	broken_count=0
+	# MASS and INERTIA describe the intact, spread airframe at rest.
+	# Replace each reference contribution with its actual swept geometry.
 	for b in wings.blades:
-		if b.broken:
-			broken_count+=1
-			mass-=b.mass
-			var r:=b.mount+Vector3(4.2*WingDrive.side(b.id>>1),0.,0.)
-			sum-=r*b.mass
-			inertia-=(Vector3.ONE*r.length_squared()-r*r)*b.mass
+		var ch:=b.id>>1
+		b.balance(drive.spread(ch,drive.extensions[ch],airspeed))
+		if b.broken: broken_count+=1
+		mass+=b.attached-b.mass
+		sum+=b.centroid*b.attached-b.reference_first
+		inertia+=b.moment2-b.reference_second
+	drive.balance_dirty=false
 	center=sum/mass
 	inertia-=(Vector3.ONE*center.length_squared()-center*center)*mass
 
@@ -159,7 +163,9 @@ var wing_target := 1.0
 ## a known test/preview configuration. Pilot input only changes wing_target.
 var span: float:
 	get: return drive.mean_extension
-	set(value): drive.reset_extension(value)
+	set(value):
+		drive.reset_extension(value)
+		weigh()
 var bearings:=PackedFloat32Array([1.,1.,1.,1.])
 var freq := 0.0
 var phase := 0.0
@@ -210,6 +216,9 @@ func start(world: Planet, at: Vector3, altitude := 0.0, heading := 0.0) -> void:
 	lift_off_count=0
 	vel=Vector3.ZERO
 	omega=Vector3.ZERO
+	drive=WingDrive.new()
+	airspeed=0.
+	shape_torque=Vector3.ZERO
 	weigh()
 	last_part = -1
 	last_blade = -1
@@ -224,7 +233,6 @@ func start(world: Planet, at: Vector3, altitude := 0.0, heading := 0.0) -> void:
 	hold_y = pos.y
 	on_ground = altitude < .01
 	height = altitude
-	drive=WingDrive.new()
 	wing_target=1.
 	drive.start(not on_ground)
 	if not on_ground:
@@ -449,7 +457,7 @@ func _integrate(dt:float, storm:float) -> void:
 	var tail:=smoothstep(3.,115.,airspeed)*(1.-smoothstep(.04,.99,span))
 	var rudder:=drive.torque*Vector3(2.12,1.28,1.62)*tail*SIGN_AXES*inertia*parts[Part.FCC]*parts[Part.TAIL]
 	var buffet:=Vector3(sin(elapsed*4.1),-sin(elapsed*6.32),-cos(elapsed*5.81))*turbulence
-	total_torque=wings.moment+rudder+(buffet-spin*passive)*inertia
+	total_torque=wings.moment+shape_torque+rudder+(buffet-spin*passive)*inertia
 	total_torque+=(-center).cross(axes.transposed()*(engine_thrust+hull_drag))
 	if on_ground:
 		omega=Vector3.ZERO
@@ -499,6 +507,13 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	var air := vel-wind
 	airspeed = air.length()
 	drive.transition(dt,forward.dot(air),airspeed,c.drive,c.brake,span)
+	shape_torque=Vector3.ZERO
+	if drive.balance_dirty:
+		var prior:=inertia
+		weigh()
+		# In body coordinates d(Iω)/dt = I·ω' + I'·ω. This term only
+		# accounts for internal movement, never ejected stores or debris.
+		shape_torque=(prior-inertia)*(omega*SIGN_AXES)/dt
 	var moment_order:=_attitude(dt,c,air)
 	var local_air := axes.transposed()*air
 	var flat_v := Vector3(vel.x,0.0,vel.z)

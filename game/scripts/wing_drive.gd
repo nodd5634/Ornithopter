@@ -8,6 +8,7 @@ const LENGTHS := [12.86, 12.22]
 ## Shared by the mesh and the swept contact surface. Z is the chord axis.
 const CUTS := [.063,.146,.265,.55,.817,.841,.932,.988,1.]
 const WIDTHS := [.163,.39,.511,.478,.377,.363,.281,.132,.024]
+const OPEN_ANGLE := [-.175,.112]
 const ROOT_Y := .53
 const GAP := .665
 const HOVER_TILT := .776
@@ -23,6 +24,7 @@ var sweep_trim:=PackedFloat64Array([-1.,-1.,-1.,-1.])
 var mean_extension:=1.
 var widest:=1.
 var narrowest:=1.
+var balance_dirty:=true
 var seized:=0
 var guarded:=0
 var blade_phase:=PackedFloat64Array([0.,0.,2.51,2.51,0.,0.,2.51,2.51])
@@ -60,6 +62,7 @@ func reset_extension(value: float) -> void:
 	widest=mean_extension
 	seized=0
 	guarded=0
+	balance_dirty=true
 	travel.fill(0.)
 	sweep_trim.fill(-1.)
 
@@ -93,6 +96,7 @@ func slew(dt: float, target: float, bearings: PackedFloat32Array, power: float) 
 	narrowest=1.
 	for ch in 4:
 		travel[ch]=extensions[ch]-previous[ch]
+		if travel[ch]!=0.: balance_dirty=true
 		mean_extension+=extensions[ch]*.25
 		widest=maxf(widest,extensions[ch])
 		narrowest=minf(narrowest,extensions[ch])
@@ -108,10 +112,12 @@ func transition(dt: float, along: float, speed: float, drive: float, brake: bool
 	# with a seized sleeve and blend back in at a bounded rate on repair.
 	var requested:=smoothstep(37.,176.,speed)
 	for ch in 4:
-		if sweep_trim[ch]<0.:
+		var before:=sweep_trim[ch]
+		if before<0.:
 			sweep_trim[ch]=requested
 		elif not (seized & (1<<ch)):
 			sweep_trim[ch]=move_toward(sweep_trim[ch],requested,dt*2.6)
+		if sweep_trim[ch]!=before: balance_dirty=true
 	# Only forward airflow can carry the wings in cruise. A stall or backslide
 	# hands control back to the oblique stroke, even with high groundspeed.
 	var advancing := smoothstep(10.,83.,along)
@@ -189,7 +195,7 @@ func spread(ch: int, extension: float, speed: float) -> float:
 	# the cycle the yokes level first so that the spars clear the tail.
 	var parked := 1.292 if (ch&1)==0 else 1.422
 	var trim_angle:=sweep_trim[ch] if sweep_trim[ch]>=0. else smoothstep(37.,176.,speed)
-	var flying := (-.175 if (ch&1)==0 else .112)+.18*trim_angle
+	var flying:float = OPEN_ANGLE[ch&1]+.18*trim_angle
 	return lerpf(parked,flying,smoothstep(.0,.945,extension))
 
 func yoke(ch: int, extension: float, speed: float) -> Transform3D:

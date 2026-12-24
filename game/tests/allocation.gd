@@ -121,8 +121,39 @@ func _initialize() -> void:
 	step(1.)
 	verify(f.wings.blades[0].hinge==1.,"safe recovery",f.wings.blades[0].hinge)
 	locked_sleeves()
+	mass_properties()
 	print("ALLOCATION %d/%d"%[n-failed,n])
 	quit(1 if failed else 0)
+
+func mass_properties() -> void:
+	reset()
+	var kg:=f.mass
+	var nominal:=f.inertia
+	f.toggle_fold()
+	f.omega.z=1.5
+	var peak:=0.
+	var max_diff:=0.
+	for i in 120:
+		var old:=f.inertia
+		var spin:=f.omega*Flight.SIGN_AXES
+		f.step(DT,c,world)
+		peak=maxf(peak,f.shape_torque.length())
+		max_diff=maxf(max_diff,(old*spin-f.inertia*spin-f.shape_torque*DT).length())
+	verify(f.span==0. and f.mass==kg and f.center.z>.16 and absf(f.center.x)<.0001,"fold shifts CG aft, not laterally",f.center)
+	verify(f.inertia.z<.55*nominal.z and f.inertia.x>nominal.x and f.inertia.y>0.,"fold changes diagonal moments",f.inertia)
+	verify(peak>100. and max_diff<.025,"internal angular momentum balance",[peak,max_diff])
+	f.toggle_fold()
+	step(1.3)
+	verify(f.mass==kg and f.center.length()<.0001 and f.inertia.is_equal_approx(nominal),"sweep returns to calibrated mass properties",[f.center,f.inertia])
+	reset()
+	f.damage_wing(2,1.,2)
+	verify(f.mass==kg and f.center.is_zero_approx(),"motor failure does not eject a spar",f.center)
+	f.damage_wing(2,.96)
+	verify(f.mass<kg and f.mass>kg-32. and f.center.x>0. and f.inertia.z<nominal.z,"torn tip sheds only outboard mass",[f.mass,f.inertia])
+	f.damage_wing(2,1.)
+	verify(f.mass==kg-32. and f.wings.blades[2].attached==0.,"whole spar loss counted once",f.mass)
+	f.repair()
+	verify(f.mass==kg and f.inertia==nominal and f.center.is_zero_approx(),"full repair restores exact dry reference",f.inertia)
 
 func locked_sleeves() -> void:
 	for i in 8:
