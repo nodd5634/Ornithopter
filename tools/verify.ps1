@@ -41,6 +41,7 @@ $Tests = @(
     @{Name="school"},
     @{Name="menu_navigation"},
     @{Name="combat"},
+    @{Name="hit_volumes"},
     @{Name="modes"},
     @{Name="handling_envelope"; Args=@((Join-Path $Results "handling.csv"))},
     @{Name="endurance"},

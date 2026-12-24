@@ -318,6 +318,7 @@ func _markers() -> void:
 
 func _targets() -> void:
 	var b := run.battle
+	if b.hit_timer>0.: _arrival()
 	if b.hit_cross>0 and cam.mode in [Rig.CHASE,Rig.PILOT]:
 		for j in 4:
 			var dir := Vector2.from_angle(PI*.25+j*PI*.5)
@@ -344,6 +345,7 @@ func _targets() -> void:
 			corners(at,Vector2.ONE*r*2.,10.,tint,2.4)
 			if b.lock_progress>0.:
 				arc(at,r+5.,tint,1.8,-PI*.5,-PI*.5+b.lock_progress*TAU)
+			if b.locked and cam.mode in [Rig.CHASE,Rig.PILOT]: _lead(at,b.lead_direction())
 			var name_tag := b.contact_label(e)+"   "+distance_string(d)
 			label(HEAD,name_tag,at.x,at.y-r-22,16,paper,MID,211.)
 			meter(at.x-36,at.y-r-13.,72.,4.,e.hp/e.full,tint)
@@ -353,6 +355,39 @@ func _targets() -> void:
 			diamond(at,11.,Color(INK,.72),3.1)
 			diamond(at,11.,tint,2.1)
 			label(MONO,distance_string(d),at.x,at.y-20.,14,paper,MID,132.)
+
+func _arrival() -> void:
+	var b:=run.battle
+	var dir:=Vector2(b.hit_from.dot(f.axes.x),b.hit_from.dot(f.axes.z))
+	var axis:=dir.normalized()
+	var tone:=Color(cyan if b.hit_blocked else Color("ff9978"),minf(1.,b.hit_timer*3.))
+	var pos:=Vector2(w-56,179. if show_rate else 144.)
+	if dir.length_squared()>.012:
+		arc(pos,10.,Color(paper,.48*tone.a),1.3)
+		arrow(pos+axis*14.,axis,8.,tone)
+		segment(pos+Vector2.UP*6.,pos+Vector2.DOWN*4.,tone,1.8)
+		if cam.mode in [Rig.CHASE,Rig.PILOT] and aim.distance_to(mid)<h*.38:
+			var a:=axis.angle()
+			arc(aim,81.,Color(INK,.5*tone.a),5.,a-.27,a+.27)
+			arc(aim,81.,tone,2.6,a-.27,a+.27)
+			arrow(aim+axis*94.,axis,7.,tone)
+	else:
+		arrow(pos,Vector2.UP if b.hit_from.dot(f.axes.y)>0. else Vector2.DOWN,9.,tone)
+	label(HEAD,b.hit_label,pos.x-23.,pos.y+6.,17,tone,RIGHT,217.)
+
+func _lead(target:Vector2,dir:Vector3) -> void:
+	if dir.is_zero_approx(): return
+	var p:=f.pos+dir*1050.
+	if cam.is_position_behind(p): return
+	var center:=cam.unproject_position(p)/ratio
+	var sep:=center.distance_to(target)
+	if sep<10. or not Rect2(166,134,w-332,h-319).has_point(center): return
+	var line:=target.direction_to(center)
+	if sep>32.:
+		draw_dashed_line(target+line*10.,center-line*11.,Color(cyan,.65),1.35,4.,true,true)
+	arc(center,6.,Color(INK,.75),3.5)
+	arc(center,6.,cyan,1.65)
+	draw_circle(center,2.,cyan)
 
 func world_pin(at: Vector3, msg: String, ink: Color, r: float) -> void:
 	var p := cam.unproject_position(at)/ratio

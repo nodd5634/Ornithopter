@@ -140,7 +140,7 @@ func _animate(node: Node3D, e: Battle.Contact, time: float) -> void:
 		if e.air:
 			node.basis=e.flight.axes if e.flight else Basis.looking_at(dir,Vector3.UP)*Basis(Vector3.BACK,e.roll)
 			if e.ace:
-				node.scale=Vector3.ONE*1.38
+				node.scale=Vector3.ONE*Battle.Hit.ACE_SCALE
 		else:
 			node.get_child(1).basis=Basis.looking_at(dir,Vector3.UP)
 	if e.air:
@@ -148,12 +148,15 @@ func _animate(node: Node3D, e: Battle.Contact, time: float) -> void:
 			var s := -1. if j<4 else 1.
 			var wing: MeshInstance3D=node.get_child(j+1)
 			var layer := 1. if (j&1)==0 else -1.
-			var aft := (j>>1)&1
-			var sweep := -.082+aft*.32
 			var blade:=e.flight.wings.blades[j]
 			wing.visible=not blade.broken
-			var flap:=e.flight.drive.opening(j>>1,e.flight.span,0.,layer)*layer
-			wing.basis=Basis(Vector3.UP,-s*sweep)*Basis(Vector3.BACK,flap*s)*Basis.from_scale(Vector3(s,1.,1.))
+			if not wing.visible: continue
+			var d:=e.flight.drive
+			var ch:=j>>1
+			var pose:=d.yoke(ch,e.flight.span,e.flight.airspeed)*d.blade_local(ch,layer,e.flight.span)
+			pose.basis*=Basis.from_scale(Vector3(s*blade.length*blade.reach()/12.5,1.,1.))
+			wing.transform=pose
+			wing.set_instance_shader_parameter("flex",d.flex(ch,layer,e.flight.span))
 
 func _line(a: Vector3,b: Vector3,width: float,ink: Color) -> void:
 	if a.distance_squared_to(b)<.0004:
@@ -227,7 +230,7 @@ func render(b: Battle, cam: Camera3D, cockpit: bool) -> void:
 		streaks.surface_end()
 	shell.visible=(b.field.opacity>.01 or b.shield_ping>0.) and not cockpit
 	if shell.visible:
-		shell.transform=Transform3D(b.f.axes*Basis.from_scale(Vector3(5.14,3.11,9.6)),b.f.pos)
+		shell.transform=Transform3D(b.f.axes*Basis.from_scale(Battle.Field.RADII),b.f.pos)
 		shell_mat.set_shader_parameter("energy",b.energy*.01)
 		shell_mat.set_shader_parameter("pulse",b.shield_ping*2.84)
 		shell_mat.set_shader_parameter("impact",b.field.impact)

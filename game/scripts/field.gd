@@ -2,6 +2,8 @@ extends RefCounted
 
 ## Fictional velocity-selective shield. Requests survive suppression, lockout
 ## and generator repair. Energy is supplied by the shared weapon capacitor.
+## Both the renderer and contact tests use these body-axis semi-axes.
+const RADII:=Vector3(5.14,3.11,9.6)
 enum State { OFF, ACTIVATING, ACTIVE, HIGH_SPEED, RECHARGING, OVERLOADED, DAMAGED, DESTROYED }
 const NAMES:=["꺼짐","기동 중","방어 중","고속 차단","재충전","과부하","출력 저하","발생기 파손"]
 var requested:=false

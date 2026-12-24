@@ -4,6 +4,7 @@ extends RefCounted
 const Command=preload("res://scripts/command.gd")
 const Flight = preload("res://scripts/flight.gd")
 const Planet = preload("res://scripts/planet.gd")
+const Hit=preload("res://scripts/airframe_hit.gd")
 const Rack=preload("res://scripts/rack.gd")
 const Field=preload("res://scripts/field.gd")
 const GUN=Rack.GUN
@@ -52,7 +53,7 @@ class Contact extends RefCounted:
 	func socket() -> Vector3:
 		hardpoint=-hardpoint
 		if flight:
-			return pos+flight.axes*Vector3(.91*hardpoint,-.43,-5.71)*(1.38 if ace else 1.)
+			return pos+flight.axes*Vector3(.91*hardpoint,-.43,-5.71)*(Hit.ACE_SCALE if ace else 1.)
 		var basis:=Basis.looking_at(facing,Vector3.UP) if absf(facing.y)<.998 else Basis.IDENTITY
 		return pos+basis*Vector3(1.92*hardpoint,.34,-9.92)
 
@@ -69,6 +70,7 @@ class Round extends RefCounted:
 	var size := 0.
 	var hostile := false
 	var confused := false
+	var pierced := false
 	var trail := 0.
 	var hot := true
 
@@ -108,6 +110,10 @@ var destroyed := 0
 var fired := [0,0,0,0,0,0]
 var hits := 0
 var defended := 0
+var hit_from:=Vector3.ZERO
+var hit_timer:=0.
+var hit_label:=""
+var hit_blocked:=false
 var evaded := 0
 var enemy_fired := 0
 var kills_this_wave := 0
@@ -232,13 +238,9 @@ func _tower_site(p: Vector3) -> Vector3:
 			score=rating
 	return choice
 
-func clear_path(a: Vector3, b: Vector3) -> bool:
-	var count := clampi(ceili(a.distance_to(b)/38.),3,72)
-	for i in range(1,count):
-		var p := a.lerp(b,float(i)/count)
-		if p.y<=world.ground(p)+1.:
-			return false
-	return world.obstacle(a,b,false)==null
+func clear_path(a:Vector3,b:Vector3) -> bool:
+	# Sensors must not look through a ridge the projectile solver can see.
+	return _wall(a,b,1.)>1.
 
 func aim_score(e: Contact) -> float:
 	var line := e.pos-f.pos
@@ -313,29 +315,64 @@ func _track_targets(dt: float, session) -> void:
 	if locked and not ready:
 		session.emit("lock",f.pos)
 
-func _solve(kind: int, origin: Vector3) -> Vector3:
-	var direction := f.forward
-	if kind==HUNTER and locked and focus!=null:
+func launch_speed(kind:int) -> float:
+	match kind:
+		GUN: return 720. if rack.gun_type==1 else 915.
+		ROCKET: return 365.
+		HUNTER: return 253.
+		SHELL: return 232.
+		BOMB: return 4.2
+	return 0.
+
+## In the launcher's moving frame, the intercept is the earliest positive
+## root. Refuse a solution beyond the life of the shot. Beam time is zero.
+func intercept(kind:int,origin:Vector3,e:Contact) -> Vector3:
+	var delta:=e.pos-origin
+	if kind==LANCE:
+		return delta.normalized() if delta.length()<=1630. else Vector3.ZERO
+	if kind not in [GUN,ROCKET,SHELL]: return Vector3.ZERO
+	var speed:=launch_speed(kind)
+	var v:=e.vel-f.vel
+	var s:=speed*speed-v.length_squared()
+	var closing:=-v.dot(delta)
+	var r2:=delta.length_squared()
+	var disc:=closing*closing+s*r2
+	if disc<0.: return Vector3.ZERO
+	var divisor:=closing+sqrt(disc)
+	if divisor<=.0001: return Vector3.ZERO
+	var t:=r2/divisor
+	var aim:=delta+v*t
+	if kind==SHELL:
+		# Semi-implicit gravity uses the end velocity of each fixed step.
+		for _j in 5:
+			aim=delta+v*t+Vector3.UP*(.5*Flight.WEIGHT_G*t*(t+1./120.))
+			t=aim.length()/speed
+	if t>(1.66 if kind==GUN else (5.5 if kind==ROCKET else 8.)): return Vector3.ZERO
+	return aim.normalized()
+
+func lead_direction() -> Vector3:
+	if f.parts[Flight.Part.FCC]<=.12 or not locked or focus==null or focus.dead or not focus.visible_to_player or weapon!=GUN: return Vector3.ZERO
+	var slot:=rack.locate(weapon,f)
+	if slot<0: return Vector3.ZERO
+	return intercept(weapon,rack.world_socket(slot,f).origin,focus)
+
+func _solve(kind:int,origin:Vector3) -> Vector3:
+	if kind==HUNTER and locked and focus and focus.visible_to_player:
 		return (focus.pos-origin).normalized()
-	if not assisted:
-		return direction
-	var best: Contact
-	var limit := .99145
+	if not assisted or f.parts[Flight.Part.FCC]<=.12: return f.forward
+	var direction:=f.forward
+	var limit:=.99145
 	for e in targets:
-		if not e.visible_to_player:
-			continue
-		var line := e.pos-origin
-		var metric := line.normalized().dot(f.forward)
-		if e==focus and locked:
-			metric+=.028
-		if metric>limit:
-			limit=metric
-			best=e
-	if best:
-		var lead := 0.
-		if kind!=LANCE:
-			lead=origin.distance_to(best.pos)/(915. if kind==GUN else 365.)
-		direction=(best.pos+best.vel*minf(lead,1.77)-origin).normalized()
+		if not e.visible_to_player or e.dead: continue
+		var metric:=(e.pos-origin).normalized().dot(f.forward)
+		var tracking:=e==focus and locked
+		if tracking: metric+=.028
+		if metric<=limit: continue
+		var solution:=intercept(kind,origin,e)
+		# Limited deflection even when the traced lead is far off the nose.
+		if solution.dot(f.forward)<(.9563 if tracking else .985): continue
+		direction=solution
+		limit=metric
 	return direction
 
 func _fire(kind:int,session,opened:=-1) -> void:
@@ -389,6 +426,7 @@ func _fire(kind:int,session,opened:=-1) -> void:
 	has_fired=true
 	last_shot=time
 	flash=.07
+	var carrier:=f.vel
 	force_recoil(kind,dir,origin)
 	var damage:float=Rack.DAMAGE[kind]
 	match kind:
@@ -396,9 +434,9 @@ func _fire(kind:int,session,opened:=-1) -> void:
 			dir=(dir+f.axes.x*rng.randf_range(-.0017,.0017)+f.axes.y*rng.randf_range(-.002,.002)).normalized()
 			var heavy:=rack.gun_type==1
 			if heavy: reload[kind]*=1.42
-			_spawn(kind,origin,dir*(720. if heavy else 915.),damage*(1.55 if heavy else 1.),1.66,null)
+			_spawn(kind,origin,carrier+dir*launch_speed(kind),damage*(1.55 if heavy else 1.),1.66,null)
 		ROCKET,HUNTER:
-			_spawn(kind,origin,dir*(365. if kind==ROCKET else 253.),damage,5.5 if kind==ROCKET else 8.,focus if kind==HUNTER else null)
+			_spawn(kind,origin,carrier+dir*launch_speed(kind),damage,5.5 if kind==ROCKET else 8.,focus if kind==HUNTER else null)
 		LANCE:
 			energy=maxf(0.,energy-2.45)
 			if energy<2.45: capacity_delay=1.31
@@ -406,7 +444,7 @@ func _fire(kind:int,session,opened:=-1) -> void:
 			beam_end=_ray(origin,dir,session)
 			beam_time=.101
 		BOMB,SHELL:
-			var launch:=f.vel+dir*(4.2 if kind==BOMB else 232.)
+			var launch:=carrier+dir*launch_speed(kind)
 			_spawn(kind,origin,launch,damage,38. if kind==BOMB else 8.,null)
 	session.emit(Rack.CUES[kind],origin,dir)
 
@@ -432,45 +470,77 @@ func _spawn(kind: int, pos: Vector3, vel: Vector3, damage: float, ttl: float, ta
 	rounds.append(r)
 	return r
 
-func _ray(p: Vector3, dir: Vector3, session) -> Vector3:
-	var distance := 1630.
-	var victim: Contact
+## First ground or structure crossing, in normalized segment time. A long
+## laser and a one-frame projectile share the same ordering and occlusion.
+func _wall(a:Vector3,b:Vector3,clearance:=.12) -> float:
+	var point:Variant=world.obstacle(a,b,false)
+	var t:=Hit.fraction(a,b,point) if point is Vector3 else Hit.NONE
+	var limit:=minf(t,1.)
+	var count:=maxi(1,ceili(a.distance_to(b)*limit/5.))
+	var previous:=0.
+	for j in range(1,count+1):
+		var time_at:=float(j)*limit/count
+		var p:=a.lerp(b,time_at)
+		if p.y<=world.ground(p)+clearance:
+			for _n in 8:
+				var m:=(time_at+previous)*.5
+				var q:=a.lerp(b,m)
+				if q.y<=world.ground(q)+clearance:
+					time_at=m
+				else:
+					previous=m
+			return time_at
+		previous=time_at
+	return t
+
+class Trace:
+	var at:=Hit.NONE
+	var target:Contact
+	var surface:Hit
+
+func _trace(a:Vector3,b:Vector3,padding:float,dt:float) -> Trace:
+	var result:=Trace.new()
+	result.at=_wall(a,b)
 	for e in targets:
-		var along := (e.pos-p).dot(dir)
-		if along>0 and along<distance and (p+dir*along).distance_to(e.pos)<e.r+1.3:
-			distance=along
-			victim=e
-	var end := p+dir*distance
-	var wall: Variant = world.obstacle(p,end,false)
-	if wall is Vector3:
-		end=wall
-		distance=p.distance_to(end)
-		victim=null
-	var count := ceili(distance/10.)
-	for i in range(1,count+1):
-		var q := p.lerp(end,float(i)/count)
-		if q.y<world.ground(q):
-			q.y=world.ground(q)+.11
-			session.emit("spark",q,dir,.51)
-			return q
-	if victim:
-		_hit(victim,Rack.DAMAGE[LANCE],session,end)
+		if e.dead: continue
+		var nearest:=Geometry3D.get_closest_point_to_segment(e.pos,a,b)
+		var scale:=Hit.ACE_SCALE if e.ace else 1.
+		if nearest.distance_to(e.pos)>18.*scale+padding+e.vel.length()*dt: continue
+		var surface:=Hit.new()
+		if e.flight:
+			surface.plane(e.flight,a,b,padding,dt,true,scale)
+		else:
+			surface.tower(a,b,e.pos,e.facing,padding)
+		if surface.at<result.at:
+			result.at=surface.at
+			result.target=e
+			result.surface=surface
+	return result
+
+func _ray(p: Vector3, dir: Vector3, session) -> Vector3:
+	var end:=p+dir*1630.
+	var shot:=_trace(p,end,.035,0.)
+	if shot.at<=1.:
+		end=p.lerp(end,shot.at)
+		if shot.target:
+			_hit(shot.target,Rack.DAMAGE[LANCE],session,end,shot.surface)
 		session.emit("spark",end,dir,.6)
-	elif wall is Vector3:
-		session.emit("spark",end,dir,.68)
 	return end
 
-func _hit(e: Contact, damage: float, session, point:=Vector3.INF) -> void:
+func _hit(e: Contact, damage: float, session, point:=Vector3.INF, surface:Hit=null) -> void:
 	if e.dead:
 		return
-	if e.flight and point.is_finite():
-		var local:=e.flight.axes.transposed()*(point-e.pos)
-		if absf(local.x)>1.64:
-			var idx:=(4 if local.x>0. else 0)+(2 if local.z>0. else 0)+(1 if local.y<.36 else 0)
-			e.flight.damage_wing(idx,damage*.034)
-			damage*=.64
-		else:
-			e.flight.damage_part(Flight.Part.ENGINE if local.z>0. else Flight.Part.FCC,damage*.006)
+	if surface and point.is_finite():
+		if e.flight:
+			if surface.blade>=0:
+				e.flight.damage_wing(surface.blade,damage*.034)
+				damage*=.64
+			elif surface.part>=0:
+				e.flight.damage_part(surface.part,damage*.006)
+		elif surface.part==Flight.Part.GUN:
+			e.shoot+=minf(4.,damage*.045)
+		elif surface.part==Flight.Part.FCC:
+			e.homing+=minf(6.,damage*.065)
 	e.hp-=damage
 	hits+=1
 	e.hit=.17
@@ -489,46 +559,102 @@ func _hit(e: Contact, damage: float, session, point:=Vector3.INF) -> void:
 			lock_progress=0.
 		targets.erase(e)
 
-func strike_player(damage:float, cause:String, session, relative:=450., kind:=ENEMY_BOLT, point:=Vector3.INF) -> void:
+func _absorb(damage:float,hit_pos:Vector3,unit:Vector3,session) -> float:
+	var cost:=1.47/maxf(.1,field.stability)
+	var attenuate:=minf(energy/cost,damage)
+	energy-=attenuate*cost
+	defended+=1
+	shield_ping=.35
+	field.impact=unit
+	session.emit("absorb",hit_pos)
+	if energy<.1:
+		energy=0.
+		capacity_delay=2.1
+		shield=false
+		field.overload()
+	return damage-attenuate
+
+func strike_player(damage:float, cause:String, session, relative:=450., kind:=ENEMY_BOLT,
+		point:=Vector3.INF, surface:Hit=null) -> void:
 	var remaining:=damage
 	var hit_pos:=point if point.is_finite() else f.pos+f.forward*3.
 	var local:=f.axes.transposed()*(hit_pos-f.pos)
-	if field.intercepts(relative,kind):
-		var cost:=1.47/maxf(.1,field.stability)
-		var attenuate:=minf(energy/cost,remaining)
-		energy-=attenuate*cost
-		remaining-=attenuate
-		defended+=1
-		shield_ping=.35
-		field.impact=(local/Vector3(5.8,3.6,8.8)).normalized()
-		session.emit("absorb",hit_pos)
-		if energy<.1:
-			energy=0.
-			capacity_delay=2.1
-			shield=false
-			field.overload()
-	if remaining>.005:
-		var side:=4 if local.x>0. else 0
+	# Abstract damage events (blast/diagnostic). A traced projectile has
+	# already tested the shell, and can reach an exposed wing outside it.
+	if surface==null and field.intercepts(relative,kind):
+		remaining=_absorb(damage,hit_pos,(local/Field.RADII).normalized(),session)
+	if remaining<=.005: return
+	var blade:=surface.blade if surface else -1
+	var part:=surface.part if surface else Flight.Part.FRAME
+	if not surface:
 		if absf(local.x)>1.72:
-			var idx:=side+(2 if local.z>0. else 0)+(1 if local.y<.5 else 0)
-			var part:=0 if kind==ENEMY_BOLT else (1 if local.y>0. else 2)
-			f.damage_wing(idx,remaining*.029,part)
-			if part!=0: f.damage_wing(idx,remaining*.014)
+			blade=(4 if local.x>0. else 0)+(2 if local.z>0. else 0)+(1 if local.y<.5 else 0)
+		elif local.z< -1.8:
+			part=Flight.Part.CABIN if local.y>.05 else Flight.Part.GUN
+		elif local.z>1.55:
+			part=Flight.Part.ENGINE if local.y>.0 else Flight.Part.PROP
+		elif local.y< -.6:
+			part=Flight.Part.GEAR if absf(local.x)>.68 else Flight.Part.BAY
+		elif absf(local.x)>1.:
+			part=Flight.Part.RIGHT if local.x>0. else Flight.Part.LEFT
 		else:
-			var part:=Flight.Part.FRAME
-			if local.z< -1.8:
-				part=Flight.Part.CABIN if local.y>.05 else Flight.Part.GUN
-			elif local.z>1.55:
-				part=Flight.Part.ENGINE if local.y>.0 else Flight.Part.PROP
-			elif local.y< -.6:
-				part=Flight.Part.GEAR if absf(local.x)>.68 else Flight.Part.BAY
-			elif absf(local.x)>1.:
-				part=Flight.Part.RIGHT if side>0 else Flight.Part.LEFT
-			else:
-				part=Flight.Part.SHIELD if local.y>.53 else (Flight.Part.POWER if local.z>.0 else Flight.Part.FCC)
-			f.damage_part(part,remaining*.011,cause)
-		f.hurt(remaining,cause)
-		session.emit("hit",hit_pos,f.vel,remaining)
+			part=Flight.Part.SHIELD if local.y>.53 else (Flight.Part.POWER if local.z>.0 else Flight.Part.FCC)
+	if blade>=0:
+		var fault:=0 if kind==ENEMY_BOLT else (1 if local.y>0. else 2)
+		f.damage_wing(blade,remaining*.029,fault)
+		if fault!=0: f.damage_wing(blade,remaining*.014)
+		f.hurt(remaining,cause+" · "+Flight.WingBank.NAMES[blade])
+		f.last_part=blade>>1
+		f.last_blade=blade
+	else:
+		if part!=Flight.Part.FRAME: f.damage_part(part,remaining*.011,cause)
+		f.hurt(remaining,cause+" · "+Flight.PART_NAMES[part])
+		if part==Flight.Part.TAIL: f.last_part=Flight.TAIL
+		elif part==Flight.Part.GEAR: f.last_part=Flight.GEAR
+	session.emit("hit",hit_pos,f.vel,remaining)
+
+func _report_hit(r:Round,label:String,blocked:=false) -> void:
+	# Always retain the arrival bearing in world space as the pilot banks.
+	hit_from=(f.vel-r.vel).normalized()
+	hit_label=label
+	hit_blocked=blocked
+	hit_timer=.78 if blocked else 1.62
+
+func _incoming(r:Round,dt:float,session) -> bool:
+	var wall:=_wall(r.previous,r.pos)
+	var near:=Geometry3D.get_closest_point_to_segment(f.pos,r.previous,r.pos)
+	if not r.confused and near.distance_squared_to(f.pos)<22.*22.:
+		var relative:=(r.vel-f.vel).length()
+		var field_check:=not r.pierced and field.intercepts(relative,r.kind)
+		var hit:=Hit.new()
+		hit.plane(f,r.previous,r.pos,.41 if r.kind==ENEMY_TRACK else .13,dt,false,1.,rack,field_check)
+		if hit.field_at<minf(wall,hit.at):
+			var edge:=r.previous.lerp(r.pos,hit.field_at)
+			r.damage=_absorb(r.damage,edge,hit.field_dir,session)
+			r.pierced=true
+			if r.damage<=.005:
+				_report_hit(r,"실드 차단",true)
+				r.pos=edge
+				return true
+		if hit.at<wall:
+			r.pos=r.previous.lerp(r.pos,hit.at)
+			var label:String=Flight.WingBank.NAMES[hit.blade]+" 날개" if hit.blade>=0 else Flight.PART_NAMES[hit.part]
+			_report_hit(r,label+" 피격")
+			strike_player(r.damage,"적 유도탄" if r.kind==ENEMY_TRACK else "적 포화",session,relative,r.kind,r.pos,hit)
+			return true
+	if wall<=1.:
+		r.pos=r.previous.lerp(r.pos,wall)
+		return true
+	return false
+
+func _outgoing(r:Round,dt:float,session) -> bool:
+	var padding:=.073 if r.kind==GUN else (.85 if r.kind==HUNTER else .24)
+	var hit:=_trace(r.previous,r.pos,padding,dt)
+	if hit.at>1.: return false
+	r.pos=r.previous.lerp(r.pos,hit.at)
+	if hit.target and r.kind not in [BOMB,SHELL]:
+		_hit(hit.target,r.damage,session,r.pos,hit.surface)
+	return true
 
 func _splash(at:Vector3,kind:int,damage:float,session) -> void:
 	var radius:=34. if kind==BOMB else 19.
@@ -564,28 +690,7 @@ func _projectiles(dt: float,session) -> void:
 		if r.kind in [BOMB,SHELL]: r.vel.y-=Flight.WEIGHT_G*dt
 		r.pos+=r.vel*dt
 		var spent := r.elapsed>=r.ttl
-		var impact := false
-		if r.pos.y<=world.ground(r.pos)+.12:
-			r.pos.y=world.ground(r.pos)+.12
-			impact=true
-		elif world.obstacle(r.previous,r.pos,false)!=null:
-			impact=true
-		elif r.hostile and not r.confused:
-			var closest := Geometry3D.get_closest_point_to_segment(f.pos,r.previous,r.pos)
-			var relative:=(r.vel-f.vel).length()
-			var field_hit:=field.intercepts(relative,r.kind)
-			if closest.distance_to(f.pos)<(7.1 if field_hit else 3.22)+r.size:
-				strike_player(r.damage,"적 유도탄" if r.kind==ENEMY_TRACK else "적 포화",session,relative,r.kind,closest)
-				impact=true
-		elif not r.hostile:
-			for e in targets:
-				if r.pos.distance_squared_to(e.pos)>576.:
-					continue
-				var nearest := Geometry3D.get_closest_point_to_segment(e.pos,r.previous,r.pos)
-				if nearest.distance_to(e.pos)<e.r+r.size:
-					if r.kind not in [BOMB,SHELL]: _hit(e,r.damage,session,nearest)
-					impact=true
-					break
+		var impact:=_incoming(r,dt,session) if r.hostile else _outgoing(r,dt,session)
 		if impact or spent:
 			if impact and r.kind in [BOMB,SHELL]: _splash(r.pos,r.kind,r.damage,session)
 			if r.size>1:
@@ -687,6 +792,7 @@ func replenish() -> void:
 
 func tick(session, dt: float) -> void:
 	time+=dt
+	hit_timer=maxf(0.,hit_timer-dt)
 	hit_cross=maxf(0.,hit_cross-dt)
 	flash=maxf(0.,flash-dt)
 	beam_time=maxf(0.,beam_time-dt)
