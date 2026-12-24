@@ -174,8 +174,71 @@ func _initialize() -> void:
 	var heavy:=f.vel.dot(f.forward)
 	check(light>heavy+1.5,"loadout affects flight",[light,heavy])
 	emergency_service()
+	ordnance_mass()
 	print("SYSTEMS %d/%d"%[total-fails,total])
 	quit(1 if fails else 0)
+
+func ordnance_mass() -> void:
+	user.ammunition=0
+	reset()
+	var rack:=b.rack
+	var original:=f.mass
+	var center:=f.center
+	var inertia:=f.inertia
+	check(b.ammo[Rack.GUN]==750 and rack.loads[0]==375 and rack.loads[1]==375 and b.ammo[Rack.SHELL]==0 and
+		is_equal_approx(f.equipment_mass,rack.payload_mass),"inventory comes only from installed stations",b.ammo)
+	b._fire(Rack.GUN,session)
+	check(rack.loads[0]==374 and rack.loads[1]==375 and absf(original-f.mass-.082)<.0001 and f.center.x>center.x and f.inertia.y<inertia.y,
+		"left belt depletion moves CG right and reduces yaw inertia", [rack.loads,f.mass,f.center])
+	b._fire(Rack.GUN,session)
+	check(b.ammo[0]==749,"cooldown cannot debit a second cartridge")
+	b.reload[0]=0.
+	b._fire(Rack.GUN,session)
+	check(rack.loads[0]==374 and rack.loads[1]==374 and b.last_slot==1,"alternate feeds independent belts")
+	b.ammo[0]=2
+	b.reload[0]=0.
+	b._fire(Rack.GUN,session)
+	check(b.last_slot==1 and rack.loads[0]==0 and rack.loads[1]==1,"skip empty station with usable partner",rack.loads)
+	b.replenish()
+	check(f.mass==original and f.center==center and f.inertia==inertia,"replenish exactly restores moments")
+	b._fire(Rack.LANCE,session)
+	check(f.mass==original and b.energy<100.,"laser draws power without ejecting mass")
+	session.act("flare")
+	check(absf(f.mass-original+Rack.ROUND_KG[Rack.FLARE])<.0001 and f.center.z<center.z and b.flares==7,"flare leaves aft station")
+	b.replenish()
+	var drag:=f.parasitic
+	b._fire(Rack.HUNTER,session)
+	tick(.42)
+	check(rack.aperture>=.99 and f.mass==original and f.center.y<center.y and f.parasitic>drag,"open loaded tray lowers CG and adds drag",[f.center,center])
+	tick(.2)
+	check(absf(f.mass-original+Rack.ROUND_KG[Rack.HUNTER])<.0001 and rack.loads[4]==13,"release lightens specific internal rack")
+	tick(1.6)
+	check(f.parasitic==drag and rack.aperture==0. and f.center.x>center.x,"closing tray retains asymmetric load")
+	reset(0.)
+	tick(1.6)
+	rack=b.rack
+	var normal:=f.mass
+	session.service("ammo")
+	check(absf(f.mass-normal-750.*(Rack.HEAVY_KG-Rack.ROUND_KG[0]))<.001,"heavy belt raises loaded mass")
+	session.service("loadout",3,Rack.ROCKET)
+	check(b.ammo[Rack.ROCKET]==52 and rack.loads[3]==26,"duplicate stations add independent magazines")
+	b.ammo[Rack.ROCKET]=0
+	var empty:=f.mass
+	session.service("loadout",2,Rack.ROCKET)
+	check(not rack.loaded(2) and not rack.loaded(3) and f.mass==empty,"same fit cannot regenerate cartridges")
+	rack.set_total(Rack.ROCKET,6,f)
+	check(rack.loads[2]==6 and rack.loads[3]==0 and absf(f.mass-empty-6.*Rack.ROUND_KG[Rack.ROCKET])<.001,"partial wave award fills installed magazines only")
+	rack.set_total(Rack.ROCKET,999,f)
+	check(b.ammo[Rack.ROCKET]==52 and rack.loads[3]==26,"resupply clamps per-slot capacity")
+	session.service("loadout",6,Rack.EMPTY)
+	session.service("supply")
+	check(b.flares==0 and rack.module_mass(6)==0.,"no phantom tail ammunition")
+	var stable:=f.mass
+	for i in 80:
+		rack.consume(2,f)
+		rack.consume(0,f)
+		b.replenish()
+	check(is_equal_approx(f.mass,stable) and b.ammo[0]==750,"repeated spending and resupply do not drift")
 
 func emergency_service() -> void:
 	reset(44.)

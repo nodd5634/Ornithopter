@@ -105,6 +105,7 @@ func _view_default() -> void:
 func _refresh() -> void:
 	if not visible: return
 	inspection.mounted=session.battle.rack.mounted.duplicate() if session.battle else Rack.DEFAULT.duplicate()
+	if session.battle: inspection.loads=session.battle.rack.loads.duplicate()
 	inspection.aperture=1. if (stores or cursor==15) else 0.
 	craft.animate(f,0.)
 	craft.transform=Transform3D.IDENTITY
@@ -317,7 +318,7 @@ func _draw() -> void:
 	segment(Vector2(left,h-94),Vector2(w-left,h-94),FADE)
 	var hint:="↑ ↓   부위 선택      ·      드래그   기체 회전      ·      휠   확대      ·      Tab   비행 복귀"
 	if service:
-		hint="Tab   "+("부품 수리" if stores else "무장 구성")+"      ·      ↑ ↓   선택      ·      "+("← →   구성 변경      ·      Del   탈착      ·      Enter   저장" if stores else "Enter   선택 수리")+"      ·      R   전체 정비"
+		hint="Tab   "+("부품 수리" if stores else "무장 구성")+"      ·      ↑ ↓   선택      ·      "+("← →   구성 변경      ·      Del   탈착      ·      L   보급      ·      Enter   저장" if stores else "Enter   선택 수리")+"      ·      R   전체 정비"
 	elif lab:
 		hint="↑ ↓   부위 선택      ·      ← →   내구도 ±25%      ·      Del   파손      ·      Home   복원      ·      Space   비행 시작"
 	label(KR,hint,left,h-42,17,MUTED)
@@ -375,10 +376,18 @@ func _store_page(x:float,r:float,y:float) -> void:
 		if hot:
 			draw_rect(row,Color(PEACH,.108))
 			box(row.position.x,row.position.y,3.,56.,PEACH)
-		var line:=row.get_center().y+5.
+		var kind:int=rack.mounted[i]
+		var has_belt:=kind>=0 and kind!=Rack.LANCE
+		var line:=row.get_center().y+(0. if has_belt else 6.)
 		label(MONO,Rack.CODES[i],x+26,line,16,PEACH if hot else SOFT)
 		label(HEAD,Rack.NODES[i],x+71,line,17)
-		label(KR,Rack.label(rack.mounted[i]),x+318,line,17,CYAN if rack.mounted[i]>=0 else SOFT,RIGHT,147.)
+		label(KR,Rack.label(kind),x+318,line,17,CYAN if kind>=0 else SOFT,RIGHT,147.)
+		if has_belt:
+			var capacity:int=Rack.CAPACITY[kind]
+			var ratio_left:=float(rack.loads[i])/capacity
+			var ink:=PEACH if ratio_left<.21 else CYAN
+			meter(x+71,line+11,127,3,ratio_left,ink,8)
+			label(MONO,"%d / %d"%[rack.loads[i],capacity],x+318,line+19,14,ink,RIGHT,111.)
 		hits.append({"rect":row,"code":"slot","value":i})
 		segment(Vector2(x+24,row.end.y+1),Vector2(x+319,row.end.y+1),FADE)
 	_button(Rect2(x+19,y+498,308,49),"Tab    부품 점검 및 수리","tab")
@@ -389,14 +398,15 @@ func _store_page(x:float,r:float,y:float) -> void:
 	for i in options.size():
 		var code:int=options[i]
 		var chosen:bool=rack.mounted[cursor]==code
-		var item:="탈착" if code<0 else "%s    /    %d kg"%[Rack.NAMES[code],Rack.MASS[code]]
+		var item:="탈착" if code<0 else "%s   /   %.1f kg"%[Rack.NAMES[code],rack.module_mass(cursor) if chosen else rack.full_mass(code)]
 		_button(Rect2(r+20,y+61+i*43.,306,39),("●   " if chosen else "")+item,"fit",code,chosen)
 	_button(Rect2(r+20,y+283,306,40),"T    급탄   /   "+("표준탄" if rack.gun_type==0 else "중탄"),"ammo")
-	_line_item(r+25,y+364,295,"기체 총질량","%d kg   (%+d)"%[f.mass,f.mass-base_mass],PEACH)
-	_line_item(r+25,y+399,295,"장비 중량","%d kg"%rack.payload_mass)
-	_line_item(r+25,y+434,295,"좌우 무게중심","%+.1f cm"%(f.center.x*100.))
-	_line_item(r+25,y+469,295,"항력 변화","+%.1f %%"%((f.parasitic-1.)*100.))
-	_line_item(r+25,y+504,295,"전진 추력 / 질량","%.1f m/s²"%(37.5*Flight.MASS*f.parts[0]*f.parts[1]/f.mass),CYAN)
+	_line_item(r+25,y+355,295,"기체 총질량","%.1f kg  (%+.1f)"%[f.mass,f.mass-base_mass],PEACH)
+	_line_item(r+25,y+387,295,"장비 중량","%.1f kg"%rack.payload_mass)
+	_line_item(r+25,y+419,295,"탄약 중량","%.1f kg"%rack.ammunition_mass,CYAN)
+	_line_item(r+25,y+451,295,"좌우 무게중심","%+.2f cm"%(f.center.x*100.))
+	_line_item(r+25,y+483,295,"항력 변화","+%.1f %%"%((f.parasitic-1.)*100.))
+	_line_item(r+25,y+515,295,"전진 추력 / 질량","%.1f m/s²"%(37.5*Flight.MASS*f.parts[0]*f.parts[1]/f.mass),CYAN)
 	_button(Rect2(r+20,y+555,306,57),"Enter    출격 구성 저장","save",-1,true)
 
 func _damage_page(x:float,r:float,y:float) -> void:

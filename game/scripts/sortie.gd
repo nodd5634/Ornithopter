@@ -327,8 +327,8 @@ func service(action:String, idx:=-1, kind:=-1) -> bool:
 	match action:
 		"all":
 			f.repair()
-			battle.replenish()
 			battle.rack.reset_bay()
+			battle.replenish()
 			battle.capacity_delay=0.
 		"repair":
 			if idx<0 or idx>=8+Flight.PART_NAMES.size(): return false
@@ -337,7 +337,9 @@ func service(action:String, idx:=-1, kind:=-1) -> bool:
 				f.weigh()
 			else:
 				f.damage_part(idx-8,-1.)
-				if idx-8==Flight.Part.BAY: battle.rack.reset_bay()
+				if idx-8==Flight.Part.BAY:
+					battle.rack.reset_bay()
+					battle.rack.weigh(f)
 		"supply":
 			battle.replenish()
 			f.charge=1.
@@ -347,6 +349,7 @@ func service(action:String, idx:=-1, kind:=-1) -> bool:
 			battle.sync_weapons()
 		"ammo":
 			battle.rack.gun_type=1-battle.rack.gun_type
+			battle.rack.weigh(f)
 		"save":
 			profile.loadout=battle.rack.mounted.duplicate()
 			profile.ammunition=battle.rack.gun_type

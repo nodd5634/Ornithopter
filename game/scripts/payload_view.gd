@@ -15,6 +15,7 @@ var doors:Array[MeshInstance3D]=[]
 var sockets:Array[Marker3D]=[]
 var mounts:Array[Node3D]=[]
 var pieces:Array[MeshInstance3D]=[]
+var projectiles:Array[MeshInstance3D]=[]
 var fitted:=[]
 var standard:=Rack.new()
 var rack:Rack
@@ -56,6 +57,7 @@ func create(mat:Material) -> void:
 		root.add_child(socket)
 		sockets.append(socket)
 		pieces.append(null)
+		projectiles.append(null)
 		fitted.append(-2)
 		var marker:=Kit.new()
 		marker.lamp(2.7)
@@ -95,6 +97,9 @@ func _module(i:int,kind:int) -> Kit:
 			k.lamp(4.2)
 			k.tube(Vector3(0,0,exit_z+.16),Vector3(0,0,exit_z),.125,ICE,12,.093)
 		Rack.ROCKET,Rack.HUNTER,Rack.SHELL,Rack.BOMB:
+			var rail:=k
+			k=Kit.new()
+			k.coat(.76,.45)
 			var radius:=.213 if kind==Rack.BOMB else .179
 			if kind==Rack.BOMB: exit_z=-1.142
 			var col:=AMBER if kind==Rack.SHELL else PAINT
@@ -108,6 +113,8 @@ func _module(i:int,kind:int) -> Kit:
 				k.box(rot*Vector3(0.,radius+.034,.873),Vector3(.04,.176,.356),STEEL,rot)
 			k.lamp(2.2)
 			k.tube(Vector3(0,0,exit_z+.032),Vector3(0,0,exit_z-.012),.05,ICE if kind==Rack.HUNTER else AMBER,8)
+			projectiles[i]=k.install(mounts[i],metal,"Chambered")
+			k=rail
 		Rack.FLARE:
 			k.box(Vector3(0.,0.,.04),Vector3(.619,.313,1.14),STEEL,Basis.IDENTITY,.11)
 			for j in 5:
@@ -127,6 +134,10 @@ func sync(system:Rack,highlight:=-1) -> void:
 		lamps[i].position=sockets[i].position
 		var item:int=rack.mounted[i]
 		if fitted[i]!=item:
+			if projectiles[i]!=null:
+				projectiles[i].visible=false
+				projectiles[i].queue_free()
+				projectiles[i]=null
 			if pieces[i]!=null:
 				pieces[i].visible=false
 				pieces[i].queue_free()
@@ -135,4 +146,7 @@ func sync(system:Rack,highlight:=-1) -> void:
 			if item!=Rack.EMPTY:
 				pieces[i]=_module(i,item).install(mounts[i],metal,Rack.SHORT[item])
 		if pieces[i]:
-			pieces[i].visible=not Rack.internal(i) or (rack.aperture>.44 and not (rack.bay==Rack.Bay.LAUNCHING and rack.last==i))
+			pieces[i].visible=not Rack.internal(i) or rack.aperture>.44
+			if projectiles[i]:
+				var releasing:=rack.bay==Rack.Bay.LAUNCHING and rack.last==i
+				projectiles[i].visible=pieces[i].visible and rack.loaded(i) and not releasing

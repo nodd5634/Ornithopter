@@ -75,9 +75,18 @@ class Round extends RefCounted:
 var f: Flight
 var world: Planet
 var weapon := GUN
-var ammo := PAYLOAD.duplicate()
+## Compatibility totals for instruments and the scenario harness. Inventory
+## always originates at the fitted slots, including after partial resupply.
+var ammo: PackedInt32Array:
+	get: return rack.stock.duplicate()
+	set(value):
+		for kind in mini(value.size(),rack.stock.size()):
+			if value[kind]!=rack.stock[kind]:
+				rack.set_total(kind,value[kind],f)
 var energy := 100.
-var flares := 8
+var flares: int:
+	get: return rack.stock[Rack.FLARE]
+	set(value): rack.set_total(Rack.FLARE,value,f)
 var shield := false
 var shield_ping := 0.
 var capacity_delay := 0.
@@ -127,8 +136,8 @@ func init(session, is_combat: bool) -> void:
 	assisted=session.profile.options.assist_aim
 	rng.seed=573621
 	combat=is_combat
-	rack.restore(session.profile.loadout,f)
 	rack.gun_type=session.profile.ammunition
+	rack.restore(session.profile.loadout,f)
 	sync_weapons()
 	if combat:
 		spawn_wave(session)
@@ -151,11 +160,11 @@ func secondary() -> int:
 
 func secondary_name() -> String:
 	if auxiliary<0: return ""
-	return "%s  %s"%[NAMES[auxiliary],("%d%%"%roundi(energy) if auxiliary==LANCE else "%02d"%ammo[auxiliary])]
+	return "%s  %s"%[NAMES[auxiliary],("%d%%"%roundi(energy) if auxiliary==LANCE else "%02d"%rack.stock[auxiliary])]
 
 func ammo_string() -> String:
 	if weapon<0: return ""
-	return "%d%%"%roundi(energy) if weapon==LANCE else str(ammo[weapon])
+	return "%d%%"%roundi(energy) if weapon==LANCE else str(rack.stock[weapon])
 
 func add_contact(pos: Vector3, airborne: bool, ace:=false) -> Contact:
 	var e := Contact.new()
@@ -274,7 +283,7 @@ func act(action: String,session) -> void:
 				session.notify("방어대 사용 불가",1.4)
 				return
 			if flare_heat<=0 and flares>0:
-				flares-=1
+				rack.consume(6,f)
 				flare_heat=1.2
 				flare_time=2.65
 				dirty=true
@@ -332,6 +341,11 @@ func _solve(kind: int, origin: Vector3) -> Vector3:
 func _fire(kind:int,session,opened:=-1) -> void:
 	if kind<0 or kind>=reload.size() or reload[kind]>0. or (f.on_ground and f.span<.04):
 		return
+	if kind!=LANCE and rack.stock[kind]<=0:
+		if notice<=0. and kind in rack.mounted:
+			session.notify("탄약 소진  ·  기지에서 보급 가능",1.8)
+			notice=2.
+		return
 	var slot:=opened if opened>=0 else rack.locate(kind,f)
 	if slot<0 or rack.mounted[slot]!=kind or not rack.supplied(slot,f):
 		if notice<=0. and kind in rack.mounted:
@@ -342,11 +356,6 @@ func _fire(kind:int,session,opened:=-1) -> void:
 		if notice<=0.:
 			session.notify("레이저 에너지 부족",1.)
 			notice=1.4
-		return
-	if kind!=LANCE and ammo[kind]<=0:
-		if notice<=0.:
-			session.notify("탄약 소진  ·  기지에서 보급 가능",1.8)
-			notice=2.
 		return
 	if kind==HUNTER and not locked and not targets.is_empty():
 		if notice<=0.:
@@ -369,12 +378,12 @@ func _fire(kind:int,session,opened:=-1) -> void:
 	var dir:=-socket.basis.z
 	if kind!=BOMB:
 		dir=_solve(kind,origin)
+	if not rack.consume(slot,f): return
 	muzzle_side=signf(rack.mount(slot).x)
 	last_socket=socket
 	last_slot=slot
 	rack.launch(slot)
 	reload[kind]=COOLDOWN[kind]/maxf(.25,f.parts[Rack.PARTS[slot]])
-	if kind!=LANCE: ammo[kind]-=1
 	fired[kind]+=1
 	dirty=true
 	has_fired=true
@@ -672,8 +681,7 @@ func _ai(dt: float,session) -> void:
 			enemy_fired+=1
 
 func replenish() -> void:
-	ammo=PAYLOAD.duplicate()
-	flares=8
+	rack.refill(f)
 	energy=100.
 	dirty=false
 
@@ -722,9 +730,9 @@ func tick(session, dt: float) -> void:
 			if wave<MAX_WAVES:
 				session.notify("구역 확보  ·  다음 편대 접근 중",3.7)
 				f.damage_part(Flight.Part.FRAME,-.22)
-				flares=mini(8,flares+3)
-				ammo[HUNTER]=mini(14,ammo[HUNTER]+5)
-				ammo[ROCKET]=mini(26,ammo[ROCKET]+6)
+				rack.set_total(Rack.FLARE,flares+3,f)
+				rack.set_total(HUNTER,ammo[HUNTER]+5,f)
+				rack.set_total(ROCKET,ammo[ROCKET]+6,f)
 		next_wave=maxf(0.,next_wave-dt)
 		if next_wave==0.:
 			if wave<MAX_WAVES:

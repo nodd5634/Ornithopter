@@ -45,6 +45,12 @@ func run() -> void:
 	key(KEY_RIGHT)
 	key(KEY_RIGHT)
 	check(app.inspection.craft.payload.pieces[2]!=null and s.battle.rack.mounted[2]==Rack.HUNTER,"visible replacement and mass",s.f.mass)
+	s.battle.ammo[Rack.HUNTER]=0
+	app.inspection._refresh()
+	var payload:=app.inspection.craft.payload
+	check(payload.pieces[2].visible and not payload.projectiles[2].visible,"empty pylon retains rail only")
+	key(KEY_L)
+	check(payload.projectiles[2].visible and s.battle.ammo[Rack.HUNTER]==28,"supply restores visible rounds on both racks")
 	key(KEY_ENTER)
 	check(app.profile.loadout[2]==Rack.HUNTER,"equipment saved in profile")
 	s.f.damage_wing(0,1.)
