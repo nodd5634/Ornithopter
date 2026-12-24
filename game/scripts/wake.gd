@@ -9,6 +9,7 @@ var ribbon:=ImmediateMesh.new()
 var finish:=ShaderMaterial.new()
 var samples:=PackedVector3Array()
 var opacity:=PackedFloat32Array()
+var strength:=PackedFloat32Array()
 var acc:=0.
 var level:=0.
 var head:=0
@@ -23,6 +24,7 @@ func create(grain:Texture2D) -> void:
 	finish.set_shader_parameter("grain",grain)
 	samples.resize(COUNT*4)
 	opacity.resize(COUNT)
+	strength.resize(COUNT*4)
 	reset()
 
 func reset() -> void:
@@ -34,14 +36,21 @@ func reset() -> void:
 	visible=false
 	ribbon.clear_surfaces()
 
+static func foil(i:int) -> int:
+	return 2+i if i<2 else 4+i
+
+static func origin(f:Flight,i:int) -> Vector3:
+	var b:=f.wings.blades[foil(i)]
+	var local:=f.drive.tip(b.id>>1,1. if i%2==0 else -1.,b.span,f.airspeed,.985*b.reach())
+	return f.pos+f.axes*local
+
 func _sample(f:Flight) -> void:
 	head=(head+COUNT-1)%COUNT
 	used=mini(COUNT,used+1)
 	for i in 4:
-		var ch:=1 if i<2 else 3
-		var side:=1. if i%2==0 else -1.
-		var tip:=f.drive.tip(ch,side,f.span,f.airspeed,.985)
-		samples[head*4+i]=f.pos+f.axes*tip
+		var b:=f.wings.blades[foil(i)]
+		strength[head*4+i]=smoothstep(.52,.93,b.span)*b.health
+		samples[head*4+i]=origin(f,i)
 	opacity[head]=level
 
 func update(f:Flight,eye:Vector3,dt:float,storm:float) -> void:
@@ -55,7 +64,7 @@ func update(f:Flight,eye:Vector3,dt:float,storm:float) -> void:
 	var fast:=smoothstep(58.,163.,f.airspeed)
 	var pull:=smoothstep(1.27,3.1,f.g_load)*smoothstep(32.,82.,f.airspeed)
 	var barrel:=smoothstep(.6,2.8,absf(f.omega.z))*smoothstep(24.,96.,f.airspeed)
-	var target:=maxf(.1*fast,maxf(pull,barrel))*smoothstep(.52,.93,f.span)*(1.-.68*storm)
+	var target:=maxf(.1*fast,maxf(pull,barrel))*smoothstep(.52,.93,maxf(f.drive.extensions[1],f.drive.extensions[3]))*(1.-.68*storm)
 	level=lerpf(level,target,1.-exp(-dt*10.))
 	if level<.012 and used==0:
 		return
@@ -71,6 +80,8 @@ func update(f:Flight,eye:Vector3,dt:float,storm:float) -> void:
 			return
 	ribbon.clear_surfaces()
 	for i in 4:
+		if f.wings.blades[foil(i)].broken:
+			continue
 		ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP,finish)
 		var prev:=f.pos
 		var axis:=Vector3.UP
@@ -84,7 +95,7 @@ func update(f:Flight,eye:Vector3,dt:float,storm:float) -> void:
 				var b:=samples[((sample_index+1)%COUNT)*4+i]
 				p+=(a+b-2.*samples[sample_index*4+i])*.235
 			if j==0:
-				p=f.pos+f.axes*f.drive.tip(1 if i<2 else 3,1. if i%2==0 else -1.,f.span,f.airspeed,.985)
+				p=origin(f,i)
 				prev=p+f.forward
 			var unit:=(p-prev).cross(eye-p).normalized()
 			if unit.length_squared()>.9:
@@ -93,10 +104,10 @@ func update(f:Flight,eye:Vector3,dt:float,storm:float) -> void:
 				axis=unit
 			prev=p
 			var width:=.083+.56*pow(t,.77)
-			ribbon.surface_set_color(Color(1.,1.,.63,.68*opacity[sample_index]))
+			ribbon.surface_set_color(Color(1.,1.,.63,.68*opacity[sample_index]*strength[sample_index*4+i]))
 			ribbon.surface_set_uv(Vector2(0.,t))
 			ribbon.surface_add_vertex(p-axis*width)
 			ribbon.surface_set_uv(Vector2(1.,t))
 			ribbon.surface_add_vertex(p+axis*width)
 		ribbon.surface_end()
-	visible=true
+	visible=ribbon.get_surface_count()>0

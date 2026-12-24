@@ -245,6 +245,8 @@ func warning_text() -> String:
 		return ""
 	if f.pos.y>Flight.CEILING-210:
 		return "상승 한계"
+	if f.drive.seized and absf(f.wing_target-f.span)>.015:
+		return "날개 관절 고착   ·   "+key("status")+"  기체 진단"
 	if f.span<.44:
 		return "즉시 날개 전개" if f.height<80.+absf(f.vel.y)*1.4 else "양력 상실"
 	if f.strike_cooldown>.0:
@@ -274,6 +276,8 @@ func warning_text() -> String:
 	return ""
 
 func wing_label() -> String:
+	if f.drive.seized and absf(f.wing_target-f.span)>.015:
+		return "전개 제한"
 	if f.span<.05:
 		return "접힘"
 	if absf(f.wing_target-f.span)>.01:

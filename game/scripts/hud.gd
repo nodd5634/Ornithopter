@@ -113,12 +113,13 @@ func _airframe() -> void:
 	var color := cyan if f.span>.88 else PEACH
 	for i in 4:
 		var sign_x := -1. if i<2 else 1.
+		var deployed:=f.drive.extensions[i]
 		var offset := 1. if (i&1)==0 else -1.
 		var root := p+Vector2(sign_x*6,offset*3.)
 		for tier: float in [-1.,1.]:
 			var actual := f.drive.opening(i,f.span,0.,-tier) if run.profile.options.motion_hud else .14
 			var angle := .072+actual*.88
-			var theta := lerpf(1.39,tier*angle+offset*.12,smoothstep(0.,1.,f.span))
+			var theta := lerpf(1.39,tier*angle+offset*.12,smoothstep(0.,1.,deployed))
 			var dir := Vector2(sign_x*cos(theta),sin(theta))
 			var pivot := root+Vector2(0.,tier*5.5)
 			var blade:=f.wings.blades[i*2+int(tier>0.)]
@@ -127,7 +128,9 @@ func _airframe() -> void:
 			if not blade.broken:
 				segment(pivot,pivot+dir*(40.-2.34*offset)*blade.reach(),tint,2.32)
 			else: label(MONO,"×",pivot.x+dir.x*24.,pivot.y+dir.y*24.+6.,19,RED,MID,23.)
-			draw_circle(pivot,1.8,paper)
+			var jam:=(f.drive.seized & (1<<i))!=0
+			var blocked:=(f.drive.guarded & (1<<i))!=0
+			draw_circle(pivot,3.2 if jam or blocked else 1.8,RED if jam else (PEACH if blocked else paper))
 	segment(p+Vector2.UP*15,p+Vector2.DOWN*18,paper,3.5)
 	var stage:=run.wing_label()
 	if stage=="전개" and not f.on_ground:

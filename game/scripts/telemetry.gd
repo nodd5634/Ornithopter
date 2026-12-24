@@ -30,6 +30,7 @@ func input(e:InputEvent) -> bool:
 	if session.mode not in [Session.LAB,Session.FREE,Session.CINEMA]: return false
 	match key:
 		KEY_DELETE: f.damage_wing(selected,1.)
+		KEY_INSERT: f.damage_wing(selected,1.,1)
 		KEY_MINUS: f.damage_wing(selected,.25)
 		KEY_F7: f.power_limit=1. if f.power_limit<.31 else f.power_limit-.25
 		KEY_F8:
@@ -126,13 +127,24 @@ func _draw() -> void:
 		var ink:=RED if b.quality<.72 else (PEACH if b.id==selected else WHITE)
 		if b.id==selected: box(x+13,y-22,447.,30.,Color(PEACH,.115))
 		label(HEAD,"%d  %s"%( [b.id+1,Flight.WingBank.NAMES[b.id]] ),x+20,y,15,ink)
-		label(KR,Flight.WingBank.LABEL[b.state],x+93,y,15,ink)
+		var state:String=Flight.WingBank.LABEL[b.state]
+		var bit:=1<<(b.id>>1)
+		if not b.broken:
+			if f.drive.seized&bit:
+				state="고착 %d%%"%roundi(100.*b.span)
+				ink=RED
+			elif f.drive.guarded&bit:
+				state="대기 %d%%"%roundi(100.*b.span)
+				ink=PEACH
+			elif b.span<.99 and b.span>.01:
+				state="%d%%"%roundi(100.*b.span)
+		label(KR,state,x+93,y,15,ink)
 		label(MONO,"%4.1f Hz   %4.1f kN  %3d%%   %3d%%"%[b.rate,b.force.length()*.001,roundi(100*b.allocation),roundi(100*b.quality)],w-54,y,15,ink,RIGHT,310.)
 	cut(32,h-179,w-64,148,PANEL)
 	var info:="대기속도  %.1f m/s     지상고  %.0f m     출력 한계  %d%%     제어 여유  %.0f%%     질량  %d kg     %s"%[f.airspeed,f.height,f.power_limit*100,maxf(0.,1.-a.peak)*100.,f.mass,f.status()]
 	label(HEAD,info,54,h-140,18,ICE)
 	label(MONO,"ΔF  %.2f kN    ΔM  %.2f kNm    G  %.2f    MAX  %.2f ms"%[(a.target_force-a.delivered).length()*.001,a.imbalance*.001,f.g_load,peak],w-54,h-140,15,PEACH,RIGHT,601.)
-	var text:="1~8  날개 선택     −  손상     Del  파손     F7  엔진 제한     F8  복원 · 보급     F9  손상 시나리오     Home  위치 초기화     PgUp / PgDn  고도"
+	var text:="1~8  날개 선택     −  손상     Ins  관절 고착     Del  파손     F7  엔진 제한     F8  복원 · 보급     F9  손상 시나리오     Home  위치 초기화     PgUp / PgDn  고도"
 	if session.mode not in [Session.FREE,Session.LAB,Session.CINEMA]:
 		text="이 모드에서는 계측만 가능합니다. 손상 비행이나 자유 비행에서 시험 조건을 설정하세요."
 	label(KR,text,54,h-98,17,WHITE)

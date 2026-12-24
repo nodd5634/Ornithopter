@@ -170,6 +170,10 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 		if flags.has("--fold"):
 			run.f.span=0.
 			run.f.wing_target=0.
+		if flags.has("--jam"):
+			var id:=clampi(int(arg("--jam","0")),0,7)
+			run.f.damage_wing(id,1.,1)
+			run.f.wing_target=1.-run.f.span
 		if flags.has("--damage"):
 			for i in arg("--damage","4").split(","): run.f.damage_wing(clampi(int(i),0,7),1.)
 		if flags.has("--nav"):

@@ -155,7 +155,12 @@ var recovery := Recovery.IDLE
 var jack := 0.
 var gear_at_start := 0.
 var wing_target := 1.0
-var span := 1.0
+## Readout of the four actuators. Direct assignment is reserved for spawning
+## a known test/preview configuration. Pilot input only changes wing_target.
+var span: float:
+	get: return drive.mean_extension
+	set(value): drive.reset_extension(value)
+var bearings:=PackedFloat32Array([1.,1.,1.,1.])
 var freq := 0.0
 var phase := 0.0
 var amplitude := 0.0
@@ -219,6 +224,8 @@ func start(world: Planet, at: Vector3, altitude := 0.0, heading := 0.0) -> void:
 	hold_y = pos.y
 	on_ground = altitude < .01
 	height = altitude
+	drive=WingDrive.new()
+	wing_target=1.
 	drive.start(not on_ground)
 	if not on_ground:
 		gear_target = false
@@ -467,13 +474,18 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	var near_ground := not on_ground and height<26.
 	sweep.begin(Transform3D(axes,pos),drive,span,airspeed,solids if strike_cooldown<=0. else [],near_ground)
 	var previous_span := span
-	span = move_toward(span,wing_target,dt*(1.10 if wing_target > span else 1.27))
-	if span < .25:
+	for ch in 4:
+		bearings[ch]=minf(wings.blades[ch*2].hinge,wings.blades[ch*2+1].hinge)
+	drive.slew(dt,wing_target,bearings,parts[Part.POWER])
+	if drive.widest < .25:
 		folded_time += dt
 	else:
 		folded_time = 0
 	_gear_step(dt)
-	var extension := smoothstep(.03,.99,span)
+	# Size the common power request for the most open shaft. WingBank
+	# then limits every blade using its own sleeve extension and airflow.
+	var extension := smoothstep(.03,.99,drive.widest)
+	var exposed := smoothstep(.03,.99,span)
 	if heat>=1. or charge<=.015:
 		power_lock=true
 	elif heat<.64 and charge>.22:
@@ -514,11 +526,11 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	var power_split := 1.-.67*smoothstep(.1,.97,absf(c.pitch))*float(acrobatics)
 	var drive_force := forward*throttle*max_acc*(.115+.885*extension)*power_split
 	var resistance := Vector3(.0044,.0036,.00057)*parasitic
-	resistance *= (.44+.56*extension+.42*gear)*air_density
+	resistance *= (.44+.56*exposed+.42*gear)*air_density
 	var drag := -(axes*(local_air*local_air.abs()*resistance))
-	drag -= air*(.018+.013*extension)
+	drag -= air*(.018+.013*exposed)
 	var lateral_drag := .10+smoothstep(27.,123.,airspeed)*.64
-	drag -= axes.x * local_air.x*extension*lateral_drag
+	drag -= axes.x * local_air.x*exposed*lateral_drag
 	var braking:=Vector3.ZERO
 	if brake and not on_ground:
 		# A symmetric drag brake acts against the flight path. Hover trim
@@ -570,7 +582,7 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	if speed_lift>3.:
 		wing_normal=lift_axis.slide(air.normalized()).normalized()
 	var max_lift := 45.*actuator_budget*ground_effect*sqrt(air_density)
-	var available := max_lift*extension*smoothstep(.46,.91,span)
+	var available := max_lift*extension*smoothstep(.46,.91,drive.widest)
 	var glide_lift := 0.
 	var beat_lift := 0.
 	var need := WEIGHT_G+desired_az
@@ -602,15 +614,19 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	var lift_acc := glide_lift+beat_lift
 	lift_fraction=lift_acc/WEIGHT_G
 	collective=beat_lift/WEIGHT_G
-	gliding=extension>.86 and beat_lift<.62 and speed_lift>78 and not on_ground and absf(throttle)<.075 and not brake and not acrobatics
+	gliding=exposed>.86 and beat_lift<.62 and speed_lift>78 and not on_ground and absf(throttle)<.075 and not brake and not acrobatics
 	var normal_force := lift_axis*beat_lift+wing_normal*glide_lift
 	# Induced drag costs energy in a hard pull. Frontal area grows when the
 	# wing packs open, producing a bounded deployment brake along the wind.
 	drag-=air.normalized()*pow(absf(lift_fraction),2.)*.37*smoothstep(10.,62.,speed_lift)
 	var deploy:=smoothstep(60.,180.,airspeed) if span>previous_span else 0.
 	deployment_load=maxf(deployment_load-3.*dt,deploy*extension)
-	if deploy>0. and span>.52 and span<.98:
+	if deploy>0.:
 		for b in wings.blades:
+			var ch:=b.id>>1
+			var local:=drive.extensions[ch]
+			if drive.travel[ch]<=0. or local<=.52 or local>=.98 or b.broken:
+				continue
 			var excess:=airspeed-lerpf(119.,192.,b.quality)
 			if excess>0.:
 				b.damage(excess*dt*.008,1)
@@ -624,7 +640,7 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	var spin:=omega*SIGN_AXES
 	var fcc:=parts[Part.FCC]
 	var energy:=sqrt(air_density)*actuator_budget
-	var max_y:=maxf(0.,max_lift*extension*smoothstep(.28,.91,span)) + minf(31.,loading*.0012)*extension
+	var max_y:=maxf(0.,max_lift*extension*smoothstep(.28,.91,drive.widest)) + minf(31.,loading*.0012)*extension
 	var limits:=Vector3(10.*energy*extension,max_y,(49. if overdrive else 34.)*energy*extension)
 	var neg:=(5.7*energy+minf(22.,loading*.005))*extension
 	wings.prepare(drive,span,airspeed,local_air,spin,center,limits*MASS,neg*MASS,air_density,deploy)
@@ -671,7 +687,7 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	elif gliding:
 		wanted_freq=.08+clampf(absf(throttle)*1.6+drive.limits*1.48,.0,2.35)
 		stroke=.004+wanted_freq*.028
-	drive.cycle_step(dt,wanted_freq,stroke,span,height+BELLY+support()*STRUT)
+	drive.cycle_step(dt,wanted_freq,stroke,drive.widest,height+BELLY+support()*STRUT)
 	wings.sample(drive,wing_target,gliding)
 	freq=drive.average
 	phase=drive.phase[0]

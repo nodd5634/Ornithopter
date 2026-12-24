@@ -14,6 +14,17 @@ const HOVER_TILT := .776
 const RPM_TRAVEL := .31
 const INCIDENCE_TRAVEL := .29
 const MAX_RATE := 34.
+## Four folding sleeves, one shared by each pair of independently driven
+## foils. A seized sleeve holds its current extension in either direction.
+const JAM := .14
+var extensions:=PackedFloat64Array([1.,1.,1.,1.])
+var travel:=PackedFloat64Array([0.,0.,0.,0.])
+var sweep_trim:=PackedFloat64Array([-1.,-1.,-1.,-1.])
+var mean_extension:=1.
+var widest:=1.
+var narrowest:=1.
+var seized:=0
+var guarded:=0
 var blade_phase:=PackedFloat64Array([0.,0.,2.51,2.51,0.,0.,2.51,2.51])
 var load_ratio:=PackedFloat32Array([0.,0.,0.,0.,0.,0.,0.,0.])
 var condition:=PackedFloat32Array([1.,1.,1.,1.,1.,1.,1.,1.])
@@ -42,6 +53,50 @@ static func front(ch: int) -> float:
 static func mount(ch: int) -> Vector3:
 	return Vector3(side(ch)*(2.12 if (ch&1)==0 else 1.96),ROOT_Y,STATIONS[ch&1])
 
+func reset_extension(value: float) -> void:
+	mean_extension=clampf(value,0.,1.)
+	extensions.fill(mean_extension)
+	narrowest=mean_extension
+	widest=mean_extension
+	seized=0
+	guarded=0
+	travel.fill(0.)
+	sweep_trim.fill(-1.)
+
+func sleeve(ch: int, span: float) -> float:
+	return extensions[ch] if widest>narrowest else span
+
+func axis_tilt(span: float) -> float:
+	return HOVER_TILT*(1.-cruise)*smoothstep(.52,.98,span) if widest>narrowest else tilt
+
+func slew(dt: float, target: float, bearings: PackedFloat32Array, power: float) -> void:
+	var previous := extensions.duplicate()
+	seized=0
+	guarded=0
+	for ch in 4:
+		if bearings[ch]<JAM or power<.035:
+			seized|=1<<ch
+			continue
+		var rate:=(1.10 if target>previous[ch] else 1.27)
+		var health:=.24+.76*smoothstep(JAM,.86,bearings[ch])
+		extensions[ch]=move_toward(previous[ch],target,dt*rate*health*sqrt(power))
+	# The front bundle must always pass outside the aft one. If a shaft
+	# sticks, arrest only its neighbour on that side at the safe angle.
+	for fore in [0,2]:
+		var aft:int=fore+1
+		if extensions[fore]<extensions[aft]:
+			var stop:int=fore if target<previous[fore] else aft
+			extensions[stop]=extensions[stop^1]
+			guarded|=1<<stop
+	mean_extension=0.
+	widest=0.
+	narrowest=1.
+	for ch in 4:
+		travel[ch]=extensions[ch]-previous[ch]
+		mean_extension+=extensions[ch]*.25
+		widest=maxf(widest,extensions[ch])
+		narrowest=minf(narrowest,extensions[ch])
+
 func start(airborne: bool) -> void:
 	rate=14.4 if airborne else 0.
 	stroke=.275 if airborne else .0
@@ -49,6 +104,14 @@ func start(airborne: bool) -> void:
 	hz.fill(rate)
 
 func transition(dt: float, along: float, speed: float, drive: float, brake: bool, extension: float) -> void:
+	# Airspeed-dependent backsweep is also a physical motion. Freeze it
+	# with a seized sleeve and blend back in at a bounded rate on repair.
+	var requested:=smoothstep(37.,176.,speed)
+	for ch in 4:
+		if sweep_trim[ch]<0.:
+			sweep_trim[ch]=requested
+		elif not (seized & (1<<ch)):
+			sweep_trim[ch]=move_toward(sweep_trim[ch],requested,dt*2.6)
 	# Only forward airflow can carry the wings in cruise. A stall or backslide
 	# hands control back to the oblique stroke, even with high groundspeed.
 	var advancing := smoothstep(10.,83.,along)
@@ -113,24 +176,28 @@ func cycle_step(dt: float, target_rate: float, target_stroke: float, span: float
 			average+=f*.125
 
 func individual_rate(idx:int) -> float:
-	return minf(MAX_RATE,hz[idx>>1]*(1.+trim[idx]*.15)*sqrt(condition[idx]))
+	var free:=smoothstep(.52,.96,extensions[idx>>1]) if widest>narrowest else 1.
+	return minf(MAX_RATE,free*hz[idx>>1]*(1.+trim[idx]*.15)*sqrt(condition[idx]))
 
 func blade_angle(ch:int,layer:float,offset:float) -> float:
 	var i:=2*ch+int(layer<0.)
 	return blade_phase[i]+TAU*individual_rate(i)*offset
 
 func spread(ch: int, extension: float, speed: float) -> float:
+	extension=sleeve(ch,extension)
 	# The forward shafts stow outside the aft ones. During the last part of
 	# the cycle the yokes level first so that the spars clear the tail.
 	var parked := 1.292 if (ch&1)==0 else 1.422
-	var flying := (-.175 if (ch&1)==0 else .112)+.18*smoothstep(37.,176.,speed)
+	var trim_angle:=sweep_trim[ch] if sweep_trim[ch]>=0. else smoothstep(37.,176.,speed)
+	var flying := (-.175 if (ch&1)==0 else .112)+.18*trim_angle
 	return lerpf(parked,flying,smoothstep(.0,.945,extension))
 
 func yoke(ch: int, extension: float, speed: float) -> Transform3D:
 	var swivel := Basis(Vector3.UP,-side(ch)*spread(ch,extension,speed))
-	return Transform3D(swivel*Basis(Vector3.RIGHT,-tilt),mount(ch))
+	return Transform3D(swivel*Basis(Vector3.RIGHT,-axis_tilt(sleeve(ch,extension))),mount(ch))
 
 func opening(ch: int, span: float, offset := 0., layer:=1.) -> float:
+	span=sleeve(ch,span)
 	var active := smoothstep(.54,.99,span)
 	var t := blade_angle(ch,layer,offset)
 	var rest := lerpf(.014,.032+.016*front(ch),active)
@@ -139,12 +206,14 @@ func opening(ch: int, span: float, offset := 0., layer:=1.) -> float:
 
 ## Lowest and highest opening angle of the current stroke, for drawing its sweep.
 func arc(ch: int, span: float) -> Vector2:
+	span=sleeve(ch,span)
 	var active := smoothstep(.54,.99,span)
 	var rest := lerpf(.014,.032+.016*front(ch),active)
 	var reach := active*stroke*(1.+rpm[ch]*.105)
 	return Vector2(rest+reach*.047,rest+reach*1.051)
 
 func feather(ch: int, layer: float, span: float, offset := 0.) -> float:
+	span=sleeve(ch,span)
 	var t := blade_angle(ch,layer,offset)
 	var i:=ch*2+int(layer<0.)
 	var dynamic_pitch := layer*cos(t)*minf(.56,stroke*1.73)*condition[i]+.12*trim[i]
@@ -166,5 +235,6 @@ func tip(ch: int, layer: float, span: float, speed: float, fraction:=1.) -> Vect
 	return yoke(ch,span,speed)*blade_local(ch,layer,span)*spar(ch,fraction,flex(ch,layer,span))
 
 func flex(ch: int, layer: float, span: float, offset := 0.) -> float:
+	span=sleeve(ch,span)
 	var t := blade_angle(ch,layer,offset)
 	return -layer*.009*condition[ch*2+int(layer<0.)]*stroke*cos(t-.32)*smoothstep(.6,1.,span)

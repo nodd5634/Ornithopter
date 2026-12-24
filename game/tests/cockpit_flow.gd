@@ -93,6 +93,8 @@ func run() -> void:
 	key(KEY_5)
 	key(KEY_DELETE)
 	check(app.telemetry.visible and s.f.wings.blades[4].broken,"telemetry injection")
+	key(KEY_INSERT)
+	check(s.f.wings.blades[4].hinge==0.,"live telemetry bearing fault")
 	key(KEY_F8)
 	key(KEY_PAGEUP)
 	check(s.f.broken_count==0 and s.f.height>700.,"repair & altitude")

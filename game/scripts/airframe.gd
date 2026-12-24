@@ -223,7 +223,7 @@ func _sweep(s: int) -> ArrayMesh:
 
 ## How far the drawn beat has left the eye behind: 0 separate strokes, 1 a haze.
 func smear(f: Flight, ch: int) -> float:
-	return smoothstep(1.3,3.6,f.drive.hz[ch])*smoothstep(.03,.17,f.drive.stroke)*smoothstep(.6,.95,f.span)*minf(1.,blur*1.7)
+	return smoothstep(1.3,3.6,f.drive.hz[ch])*smoothstep(.03,.17,f.drive.stroke)*smoothstep(.6,.95,f.drive.extensions[ch])*minf(1.,blur*1.7)
 
 ## Crank travel inside one exposure, short of a full turn.
 static func window(rate: float, dt: float) -> float:

@@ -120,5 +120,60 @@ func _initialize() -> void:
 	f.vel=Vector3.FORWARD*98.
 	step(1.)
 	verify(f.wings.blades[0].hinge==1.,"safe recovery",f.wings.blades[0].hinge)
+	locked_sleeves()
 	print("ALLOCATION %d/%d"%[n-failed,n])
 	quit(1 if failed else 0)
+
+func locked_sleeves() -> void:
+	for i in 8:
+		reset()
+		var ch:=i>>1
+		var other:=ch^1
+		f.toggle_fold()
+		step(.3)
+		var d:=f.drive
+		var stop:=d.extensions[ch]
+		var angle:=d.spread(ch,f.span,f.airspeed)
+		f.damage_wing(i,1.,1)
+		f.vel=Vector3.FORWARD*123.
+		step(.9)
+		verify(is_equal_approx(d.extensions[ch],stop) and d.seized==1<<ch and
+			is_equal_approx(d.spread(ch,f.span,f.airspeed),angle) and d.extensions[ch^2]==0.,
+			"seized bearing holds extension and sweep under airflow %d"%i,[stop,d.extensions,d.seized])
+		var guarded:=ch&1
+		verify(d.extensions[other]==(stop if guarded else 0.) and d.guarded==(1<<other if guarded else 0),
+			"aft blockage protects fore bundle only %d"%i,[d.guarded,d.extensions])
+		f.toggle_fold()
+		step(1.35)
+		verify(d.extensions[ch]==stop and d.extensions[other]==(1. if guarded else stop) and d.extensions[ch^2]==1. and
+			f.wings.blades[i^1].span==stop and d.guarded==(0 if guarded else 1<<other),
+			"reverse command remains ordered %d"%i,[d.guarded,d.extensions])
+		f.repair()
+		step(DT)
+		verify(d.extensions[ch]>stop and d.extensions[ch]<=stop+1.1*DT+.0001,"repair respects slew rate %d"%i,d.extensions[ch])
+		step(.6)
+		verify(d.seized==0 and d.guarded==0 and f.span==1. and f.axes.is_finite(),"restored geometry %d"%i,d.extensions)
+	reset()
+	f.span=0.
+	f.damage_wing(0,1.,1)
+	step(1.12)
+	var b:=f.wings.blades[1]
+	verify(f.drive.extensions==PackedFloat64Array([0.,0.,1.,1.]) and b.force.is_zero_approx() and b.rate==0. and b.area==0. and
+		b.amplitude==0. and b.cap.is_zero_approx() and f.wings.blades[5].cap.y>1000.,
+		"stowed partner has no phantom authority",[b.rate,b.force,b.cap,f.drive.extensions])
+	reset()
+	f.damage_wing(0,1.,2)
+	f.toggle_fold()
+	step(1.)
+	verify(f.span==0. and f.drive.seized==0,"motor failure leaves sleeve free",f.drive.extensions)
+	reset()
+	f.damage_wing(0,.58,1)
+	f.toggle_fold()
+	step(.42)
+	verify(f.drive.extensions[0]>f.drive.extensions[1]+.14 and f.drive.seized==0,
+		"damaged bearing slows before seizure",f.drive.extensions)
+	reset()
+	f.damage_part(Flight.Part.POWER,1.)
+	f.toggle_fold()
+	step(.7)
+	verify(f.span==1. and f.drive.seized==15 and f.omega.is_finite(),"no powered folding after bus loss",f.drive.extensions)

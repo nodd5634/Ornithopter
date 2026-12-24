@@ -98,7 +98,7 @@ func damage(index:int, amount:float, part:=0) -> void:
 	blades[index].damage(amount,part)
 
 func prepare(d:Drive, span:float, speed:float, rel:Vector3, spin:Vector3, center:Vector3, limits:Vector3, negative:float, rho:float, deploy:float) -> void:
-	var extension:=smoothstep(.03,.99,span)
+	var peak_area:=smoothstep(.03,.99,d.widest)
 	max_lift=0.
 	losses=0
 	mean_area=0.
@@ -109,31 +109,35 @@ func prepare(d:Drive, span:float, speed:float, rel:Vector3, spin:Vector3, center
 	for b in blades:
 		var ch:=b.id>>1
 		var layer:=1. if (b.id&1)==0 else -1.
-		b.span=span
+		b.span=d.sleeve(ch,span)
+		var extension:=smoothstep(.03,.99,b.span)
+		var ratio:=extension/maxf(.0001,peak_area) if d.widest>d.narrowest else 1.
 		b.joint=d.yoke(ch,span,speed)*Vector3(Drive.side(ch)*.32,layer*Drive.GAP,0.)
 		b.arm=b.joint-center
 		b.relative=rel+spin.cross(b.arm)
 		b.area=b.length*.91*extension*b.health
 		b.aoa=atan2(-b.relative.y,maxf(9.,-b.relative.z))
 		var drive_factor:=b.quality
-		mean_area+=b.health*.125
-		authority+=drive_factor*.125
+		mean_area+=b.health*ratio*.125
+		authority+=drive_factor*ratio*.125
 		if b.broken:
 			losses+=1
 		# Cycle-averaged authority from local cross-flow and the tangential
 		# speed of the driven spar at 53% span. A stationary crank at rest
 		# cannot provide hover. In cruise, forward flow supports feathering.
-		b.swept_speed=b.length*.53*PI*d.stroke*d.individual_rate(b.id)*sqrt(drive_factor)
+		b.swept_speed=b.length*.53*PI*d.stroke*d.individual_rate(b.id)*sqrt(drive_factor)*smoothstep(.54,.99,b.span)
 		var forward_flow:=maxf(0.,-b.relative.z)
 		b.flow=smoothstep(.15,1.,b.swept_speed/21.+forward_flow/62.)
-		b.cap=limits*(.125*drive_factor*b.flow)
-		b.lower=-Vector3(b.cap.x,negative*.125*drive_factor*b.flow,b.cap.z)
+		var load_factor:=.125*drive_factor*b.flow*ratio
+		b.cap=limits*load_factor
+		b.lower=-Vector3(b.cap.x,negative*load_factor,b.cap.z)
 		max_lift+=b.cap.y
 		left_right[b.id>>2]+=b.cap.y
 		front_rear[ch&1]+=b.cap.y
 		# Profile and reopening drag. Unpowered but intact foils still brake.
 		var pressure:=b.relative.length()*rho*b.area
-		b.drag=-b.relative*pressure*(.009+.017*(1.-drive_factor)+deploy*.061)
+		var opening_load:=deploy if d.travel[ch]>0. else 0.
+		b.drag=-b.relative*pressure*(.009+.017*(1.-drive_factor)+opening_load*.061)
 		total_drag+=b.drag
 		b.request=Vector3.ZERO
 	trim_lift=2.*minf(minf(left_right.x,left_right.y),minf(front_rear.x,front_rear.y))
@@ -204,9 +208,9 @@ func sample(d:Drive, target:float, glide:bool) -> void:
 		var ch:=b.id>>1
 		var layer:=1. if (b.id&1)==0 else -1.
 		b.rate=d.individual_rate(b.id)
-		b.amplitude=d.stroke*b.quality
+		b.amplitude=d.stroke*b.quality*smoothstep(.54,.99,b.span)
 		b.phase=d.blade_phase[b.id]
-		b.plane=d.tilt+atan2(b.thrust.x,absf(b.lift.y)+4500.)*.23
+		b.plane=d.axis_tilt(b.span)+atan2(b.thrust.x,absf(b.lift.y)+4500.)*.23
 		b.incidence=d.feather(ch,layer,b.span)
 		b.twist=d.flex(ch,layer,b.span)*b.length
 		if b.broken:
