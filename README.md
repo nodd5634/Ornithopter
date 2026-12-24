@@ -1,16 +1,14 @@
 # PROJECT ORNITHOPTER
 
-**v0.13.0 · Windows x64 통합 개발판**
+**v0.14.0 · Windows x64 프리릴리스**
 
-시우의 2.3 기능을 기존 8익 비행·무장·정비·진단에 통합했습니다. 날개 잔상과 그림자, 잠행종, 먼지, 음향, 조종 보조와 입력 반응, 시네마틱 카메라와 불러오기 화면을 같은 소스에서 실행합니다. 편집할 파일은 `game/project.godot` 하나이며, 실행은 루트의 `오니솝터` 바로가기 또는 `dist/Ornithopter/Ornithopter.exe`입니다. 배포 ZIP은 `dist/PROJECT_ORNITHOPTER_Windows.zip`입니다. [통합 범위와 호환 처리](docs/SIWOO_2.3_REVIEW.md), [검증 결과](TEST_REPORT.md)를 참고하세요. 아래 이미지는 v0.12.0 때의 기능 예시입니다.
+[Windows ZIP 다운로드](https://github.com/nodd5634/Ornithopter/releases/download/v0.14.0/PROJECT_ORNITHOPTER_Windows.zip) · [조작표](docs/실행안내.txt) · [시험 결과](TEST_REPORT.md) · [한계](KNOWN_ISSUES.md) · [릴리스](https://github.com/nodd5634/Ornithopter/releases/tag/v0.14.0)
 
-재빌드는 PowerShell에서 `./tools/build_windows.ps1`로 진행합니다. 최초에는 Godot 4.6.3이 `.tools/godot`에 필요하며 `-Godot <실행 파일 경로>`로 따로 지정할 수도 있습니다. 이 명령은 같은 `game`을 가져와 회귀 시험·Windows 내보내기·패키징을 하고 같은 실행 경로를 갱신합니다. 이전 ZIP은 `artifacts/previous`에 보존합니다.
+사막을 횡단해 구조 신호를 찾고, 기체를 안정시켜 캡슐을 인양한 뒤 원래 기지로 돌아오세요. **S–08 케스트럴**은 좌우에 앞뒤로 두 쌍씩, 각 쌍에 위아래 날개가 하나씩 있는 8익 기체입니다. 120 Hz로 힘과 토크를 적분하며, 날개를 접거나 잃으면 질량 분포와 조종 반응도 변합니다.
 
-사막 행성을 비행하는 오프라인 한국어 싱글플레이 시뮬레이터입니다. S–08 케스트럴은 좌우 앞뒤에 위아래 한 쌍씩 총 8개의 날개가 있습니다.
+한국어 오프라인 싱글플레이입니다. 자유 비행 외에도 기초·기동 훈련, 전투, 생존, 시네마틱, 손상 비행을 선택할 수 있습니다.
 
-[Windows용 다운로드](https://github.com/nodd5634/Ornithopter/releases/download/v0.13.0/PROJECT_ORNITHOPTER_Windows.zip) · [전체 조작표](docs/실행안내.txt) · [검증 결과](TEST_REPORT.md) · [알려진 문제](KNOWN_ISSUES.md) · [참고 자료](REFERENCES.md)
-
-![손상된 기체의 날개별 힘과 제어 할당](https://github.com/nodd5634/Ornithopter/releases/download/v0.12.0/physics.png)
+![여명 기지 권역에서 인양 중인 구조 캡슐](https://github.com/nodd5634/Ornithopter/releases/download/v0.14.0/rescue.png)
 
 ## 첫 비행
 
@@ -20,7 +18,26 @@
 4. 착륙장 중앙 28 m 안에서 기어를 내리고 1.5초간 정지하면 **Enter**로 정비합니다. 장착 위치는 ↑↓, 장비 변경은 ←→, 탈착은 Del, 저장은 Enter입니다. R로 전체 수리 및 보급, Tab으로 개별 수리 화면을 엽니다. 기체를 드래그하거나 휠로 확대하세요.
 5. **07 손상 비행**에서 부위와 손상 정도를 정하고 Space로 출발하세요. 날개는 1·2·3으로 익면·관절·모터를 고릅니다. F4로 초기화합니다.
 
-![정비 격납고](https://github.com/nodd5634/Ornithopter/releases/download/v0.12.0/hangar.png)
+![정비 격납고](https://github.com/nodd5634/Ornithopter/releases/download/v0.14.0/hangar.png)
+
+## 여명 기지에서 첫 구조 비행
+
+1. **01 자유 비행**에서 `M`으로 지도를 열어 **여명 기지**를 선택한 뒤 `R`로 요청을 받으세요. 지도에서 신호까지의 거리와 직선 경로의 최고 해발을 확인하세요. 비행 중 왼쪽 위는 해발, 오른쪽 눈금은 지상고입니다.
+2. 북쪽 약 2 km의 신호로 접근하세요. 충분히 일찍 `Z`로 감속하고 `A/D`, `W/S`로 정렬합니다. 원은 신호 주변 목표 구역이고 흰 선 끝은 현재 속도로 1.5초 뒤 예상 위치입니다.
+3. 오른쪽 윈치를 신호 반경 **8 m 안**, 기체를 신호 위 **9~24 m**에 맞춰 5초간 호버링하세요. 수평 4.5 m/s 미만, 수직 2.5 m/s 미만을 유지하세요. 범위를 벗어나면 진행률이 줄어듭니다.
+4. 하중 186 kg이 더해집니다. 원래 기지로 돌아가 기어를 내리고 착륙장 안에서 2초간 멈추세요. 완료 횟수와 기지별 최고 기록이 저장됩니다. 인양 전에는 지도에서 같은 키로 취소할 수 있습니다. 임무 중 지도 이동은 잠깁니다.
+
+기준을 충족해도 강풍과 기체 손상으로 자세를 잃을 수 있습니다. 진로 경보의 마름모는 현재 속도로 예상한 위험 지점입니다. 기체를 돌려 피하거나 미리 상승하세요. 바람 화살표는 바람이 불어가는 방향입니다.
+
+![착륙장 접근과 진로 경보](https://github.com/nodd5634/Ornithopter/releases/download/v0.14.0/approach.png)
+
+## 날개와 기체 정비
+
+- 수납축 하나가 고착되면 같은 쪽의 다른 축도 간섭을 피하려고 멈출 수 있습니다. 날개별 수납과 잔여 양력을 F6에서 확인하세요.
+- 기어를 내릴 수 없을 때는 기지 착륙장에 수평으로 동체 착륙합니다. 정지 후 `Enter`로 인양하고 기어를 고정하세요. 안내에 따라 다시 `Enter`로 격납고를 열어 `R`로 수리하고 `Esc`, `Y`로 시동을 겁니다.
+- 무장마다 장착점과 잔탄이 따로 있습니다. 탄약을 쓰거나 보급하면 질량과 무게중심이 바뀝니다. 기관포 추적 중 작은 원은 상대 속도와 탄속에 따른 예상 조준점입니다. 타원형 실드 바깥의 날개는 피격될 수 있습니다.
+
+![날개별 힘과 작동 한계](https://github.com/nodd5634/Ornithopter/releases/download/v0.14.0/physics.png)
 
 ## 기본 조작
 
@@ -40,7 +57,7 @@
 
 실드 요청은 토글입니다. 기본 상대 대기속도 108 m/s를 넘으면 차단되고 84 m/s 미만으로 감속하면 다시 켜집니다. 임계값은 실행 폴더의 `flight.cfg`에 있습니다. 무장실은 발사 요청 후 열립니다. 지상과 지상고 2 m 미만에서는 내부 무장이 잠깁니다. 실드와 레이저는 축전기를 공유합니다.
 
-F6 계측에서 1~8로 날개를 선택합니다. 자유·손상·시네마틱에서는 −로 손상, Del로 파괴, F7로 엔진 제한, F8로 복구 및 재보급, F9로 손상 시나리오, Home으로 위치 초기화, PgUp/PgDn으로 고도를 바꿉니다. O는 날씨, K는 시간입니다.
+F6 계측에서 1~8로 날개를 선택합니다. 자유·손상·시네마틱에서는 −로 손상, Insert로 관절 고착, Del로 파괴, F7로 엔진 제한, F8로 복구 및 재보급, F9로 손상 시나리오, Home으로 위치 초기화, PgUp/PgDn으로 고도를 바꿉니다. O는 날씨, K는 시간입니다.
 
 ## 개발 및 재현
 
@@ -50,14 +67,13 @@ Godot 4.6.3 stable Forward+와 일치하는 Windows 내보내기 템플릿이 �
 $gd = (Get-Command godot).Source
 & $gd --headless --editor --path game --import
 & $gd --path game
-./tools/verify.ps1 -Godot $gd
-New-Item -ItemType Directory -Force .work/r3/build/Ornithopter
-& $gd --headless --path game --export-release "Windows Desktop" "$PWD/.work/r3/build/Ornithopter/Ornithopter.exe"
-./tools/package_windows.ps1
+./tools/build_windows.ps1 -Godot $gd
 ./tools/check_windows.ps1
 ./tools/measure_windows.ps1
 ```
 
+빌드는 회귀 시험, Windows 내보내기, ZIP 생성과 압축 해제 대조를 실행합니다. 로컬에서 빌드한 경우 프로젝트 루트의 `오니솝터.lnk` 또는 `dist/Ornithopter/Ornithopter.exe`로 시작하세요. 이전 ZIP의 백업은 `artifacts/previous`에 둡니다.
+
 검증 과정 중 3D 창을 사용하는 항목에는 Vulkan GPU가 필요합니다. 개인 기록과 키 설정은 Godot 사용자 데이터 폴더의 `pilot.cfg`에 저장됩니다. 기존 사용자 지정 키를 우선합니다. 키가 다르면 F1에서 확인하세요.
 
-이전 비행 빌드 [flight-1.1](https://github.com/nodd5634/Ornithopter/releases/tag/flight-1.1)의 버전 표기를 보존했습니다. 이 개발판부터 프리릴리스용 0.x 버전 체계를 사용합니다. 엔진과 글꼴 라이선스는 [licenses](licenses/)에 있습니다. 게임 코드와 자작 에셋의 별도 공개 이용 허가 조건은 지정되지 않았습니다.
+이전 비행 빌드 [flight-1.1](https://github.com/nodd5634/Ornithopter/releases/tag/flight-1.1)의 버전 표기를 보존했습니다. [v0.13.0 통합 내역](docs/SIWOO_2.3_REVIEW.md)과 [참고 범위](REFERENCES.md)도 확인할 수 있습니다. 엔진과 글꼴 라이선스는 [licenses](licenses/)에 있습니다. 게임 코드와 자작 에셋의 별도 공개 이용 허가 조건은 지정되지 않았습니다.
