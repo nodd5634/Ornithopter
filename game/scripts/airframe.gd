@@ -45,6 +45,8 @@ var shades: Array[MeshInstance3D] = []
 var beat := PackedFloat64Array([0.,0.,2.51,2.51,0.,0.,2.51,2.51])
 const PayloadView=preload("res://scripts/payload_view.gd")
 var payload:=PayloadView.new()
+const GroundJacks = preload("res://scripts/ground_jacks.gd")
+var jacks := GroundJacks.new()
 var blade_material := ShaderMaterial.new()
 var shade_material := ShaderMaterial.new()
 
@@ -133,6 +135,8 @@ func build(texture: Texture2D) -> void:
 	Details.assemble(k)
 	hull = k.install(self,metal,"Kestrel")
 	hull.layers = 2
+	jacks.visible=false
+	add_child(jacks)
 	add_child(payload)
 	payload.create(metal)
 
@@ -281,8 +285,13 @@ func animate(f: Flight, dt: float) -> void:
 				fan.set_instance_shader_parameter("cut",torn)
 	# The hull hangs from eight beating blades and trembles with them.
 	# Keep the render root on the physical hardpoints; camera shake carries vibration.
+	jacks.update(f,metal)
+	var fold_angle := (1.-smoothstep(0.,1.,f.gear))*1.53
+	# Slide the hinge up its rail as the skids rotate into the belly.
+	var guide := 1.7*cos(fold_angle)+1.1325*sin(fold_angle)
 	for i in legs.size():
-		legs[i].rotation.z = (-1. if i<2 else 1.)*(1.-smoothstep(0.,1.,f.gear))*-1.53
+		legs[i].rotation.z = (1. if i<2 else -1.)*fold_angle
+		legs[i].position.y = guide-Flight.BELLY-Flight.STRUT*f.gear
 		legs[i].visible = f.gear>.075
 	tint("reactor",f.engine+.076*sin(phase_clock*45))
 	tint("distress",1.0-f.health*.01)

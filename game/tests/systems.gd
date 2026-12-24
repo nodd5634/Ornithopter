@@ -173,5 +173,77 @@ func _initialize() -> void:
 	tick(2.)
 	var heavy:=f.vel.dot(f.forward)
 	check(light>heavy+1.5,"loadout affects flight",[light,heavy])
+	emergency_service()
 	print("SYSTEMS %d/%d"%[total-fails,total])
 	quit(1 if fails else 0)
+
+func emergency_service() -> void:
+	reset(44.)
+	var count:int=user.data.precise_landings
+	f.damage_part(Flight.Part.GEAR,.87)
+	check(not session.request_service() and f.recovery==Flight.Recovery.IDLE and f.engine_running,"no lift in flight")
+	session.c.climb=-1.
+	tick(8.)
+	session.c.clear()
+	var y:=world.site_pos(0).y
+	check(not f.dead and f.on_ground and f.gear==0. and f.health>78. and f.health<100. and absf(f.pos.y-y-Flight.BELLY)<.004,
+		"assisted belly landing with a jammed leg", [f.vel,f.health,f.pos.y-y])
+	check(session.can_recover() and not session.service("all"),"emergency request precedes service")
+	f.pos.x+=31.
+	session.request_service()
+	check(not session.can_recover() and f.recovery==Flight.Recovery.IDLE,"no lift off the pad")
+	f.pos.x-=31.
+	f.vel.z=2.
+	session.request_service()
+	check(f.recovery==Flight.Recovery.IDLE,"no lift in motion")
+	f.vel.z=0.
+	var home:=f.pos
+	var hp:=f.health
+	session.request_service()
+	session.act("motor")
+	session.c.climb=1.
+	session.c.primary=true
+	b.rack.pending=4
+	b.rack.bay=Rack.Bay.READY
+	b.rack.aperture=1.
+	tick(.76)
+	check(f.recovery==Flight.Recovery.RAISE and f.on_ground and not f.engine_running and not session.can_service() and f.jack>.4 and f.pos.y>home.y+.4,
+		"lifts support the fuselage and inhibit takeoff", [f.pos,f.jack])
+	check(b.fired[0]==0 and b.fired[2]==0 and b.rack.pending==-1,"ground operation clears fire and bay requests")
+	session.request_service()
+	tick(1.2)
+	check(f.recovery==Flight.Recovery.IDLE and f.gear==0. and f.jack==0. and f.pos.distance_to(home)<.001 and f.health==hp,
+		"cancelled hoist settles back onto belly", [f.health,f.pos-home])
+	session.request_service()
+	tick(2.5)
+	check(f.recovery==Flight.Recovery.EXTEND and f.jack==1. and f.gear>.3 and f.gear<.65 and f.on_ground and f.touchdown_count==1,
+		"external extension with no false touchdowns", [f.gear,f.jack,f.touchdown_count])
+	var stuck:=f.gear
+	session.request_service()
+	tick(1.2)
+	check(f.gear==stuck and session.can_recover() and absf(f.pos.y-y-Flight.BELLY-Flight.STRUT*stuck)<.001,"abort midway holds partially extended gear")
+	session.request_service()
+	tick(4.)
+	check(f.gear==1. and not session.can_service() and f.jammed(),"latch precedes workshop, does not repair", [f.recovery,session.repair])
+	tick(2.)
+	check(session.request_service() and f.jack==0. and f.on_ground and not f.engine_running and f.health==hp and user.data.precise_landings==count,
+		"manual service only after stable touchdown", [f.health,session.repair])
+	check(session.service("repair",8+Flight.Part.GEAR) and not f.jammed() and f.health==hp,"replace gear only")
+	session.c.climb=1.
+	tick(.5)
+	check(f.on_ground and session.warning_text().contains(session.key("motor")),"parked restart guidance")
+	session.act("motor")
+	tick(1.8)
+	session.act("gear")
+	tick(1.1)
+	check(not f.on_ground and f.height>25. and f.gear==0. and f.lift_off_count==1,"repaired gear retracts after relaunch",[f.height,f.gear,f.lift_off_count])
+	reset(0.)
+	f.gear=0.
+	f.damage_part(Flight.Part.GEAR,1.)
+	session.request_service()
+	tick(.2)
+	f.pos.x+=45.
+	tick(2.)
+	check(f.recovery==Flight.Recovery.IDLE and f.gear==0. and f.jack==0. and not session.can_service(),"leaving pad cancels recovery")
+	f.hurt(200.,"시험")
+	check(not session.request_service() and not session.can_recover(),"destroyed craft cannot be recovered")

@@ -38,6 +38,7 @@ var show_nav := false
 var total_distance := 0.
 var ground_timer := 0.
 var repair := 0.
+var serviced_touchdown := 0
 var tip := ""
 var tip_time := 0.
 var warning := ""
@@ -88,6 +89,7 @@ func begin(selected: int, at := 0, override_height := -1.) -> void:
 	total_distance=0.
 	ground_timer=0.
 	repair=0.
+	serviced_touchdown=0
 	tip=""
 	tip_time=0.
 	event_queue.clear()
@@ -161,6 +163,9 @@ func emit(kind: String, pos: Vector3, direction:=Vector3.ZERO, intensity:=1.) ->
 func act(action: String) -> void:
 	if finished or f.dead:
 		return
+	if f.recovery!=Flight.Recovery.IDLE and action in ["gear","motor","cycle","shield","wings","partial","flare","lock"]:
+		notify("지상 작업 중   ·   장비 잠금",1.4)
+		return
 	match action:
 		"retry":
 			if school:
@@ -176,7 +181,9 @@ func act(action: String) -> void:
 			emit("servo",f.pos,Vector3.ZERO,f.wing_target)
 			notify("날개 전개" if f.wing_target>.8 else ("날개 접기" if f.wing_target<.2 else "날개 부분 전개"),1.4)
 		"gear":
-			if f.on_ground and f.gear_target:
+			if f.jammed():
+				notify("착륙 장치 고착   ·   기지 착륙장으로 복귀하세요" if f.gear<.96 else "착륙 장치 고착   ·   수납 불가")
+			elif f.on_ground and f.gear_target:
 				notify("이륙 후 착륙 장치를 접을 수 있습니다")
 			else:
 				f.gear_target=not f.gear_target
@@ -230,6 +237,8 @@ func warning_text() -> String:
 		return f.last_cause
 	if battle!=null and battle.locked_inbound:
 		return "유도탄 접근   ·   "+key("flare")+"  플레어"
+	if f.on_ground and not f.engine_running and c.climb>.05:
+		return key("motor")+"   엔진을 시동하세요"
 	if f.wing_target<.2 and f.on_ground and c.climb>.05:
 		return key("wings")+"   날개를 전개하세요"
 	if f.on_ground:
@@ -242,10 +251,12 @@ func warning_text() -> String:
 		return "꼬리 충돌   ·   자세 확인" if f.last_part==Flight.TAIL else "날개 접촉   ·   수평 회복"
 	if f.tip_clearance<1.8 and absf(f.bank)>.16 and f.speed>7.:
 		return "날개 지상고 주의"
-	if f.height<16. and f.gear<.4 and f.vel.y< -1.7:
-		return "착륙 장치 확인"
 	if f.vel.y < -12. and f.height < 8. + pow(f.vel.y,2.)/27.:
 		return "급강하  ·  기수를 올리세요"
+	if f.jammed() and f.gear<.96:
+		return "기어 고착  ·  수평 유지 후 동체 착륙" if f.height<24. else "기어 고착  ·  착륙장으로 복귀"
+	if f.height<16. and f.gear<.4 and f.vel.y< -1.7:
+		return "착륙 장치 확인"
 	if f.speed>41.:
 		for i in 3:
 			var p := f.pos+f.vel*(.52+.54*i)
@@ -273,12 +284,40 @@ func wing_label() -> String:
 		return "활공"
 	return "전개"
 
-func on_pad() -> bool:
-	if not battle or f.dead or finished or not f.on_ground or f.gear<.96 or f.vel.length()>=1.1:
+func parked() -> bool:
+	if not battle or f.dead or finished or not f.on_ground or f.vel.length()>=1.1:
 		return false
 	var site:=world.closest_site(f.pos)
 	var at:=world.site_pos(site)
 	return Vector2(at.x-f.pos.x,at.z-f.pos.z).length()<=Planet.PAD_RADIUS and absf(f.pos.y-at.y)<3.2
+
+func on_pad() -> bool:
+	return f.gear>=.96 and f.recovery==Flight.Recovery.IDLE and parked()
+
+func can_recover() -> bool:
+	return f.recovery==Flight.Recovery.IDLE and f.jammed() and f.gear<.96 and parked()
+
+## Returns true only when the workshop may actually be opened.
+func request_service() -> bool:
+	if can_service():
+		return true
+	if f.recovery!=Flight.Recovery.IDLE:
+		if f.recovery in [Flight.Recovery.RAISE,Flight.Recovery.EXTEND]:
+			f.cancel_service()
+			notify("작업 취소   ·   받침대를 내립니다")
+		return false
+	if can_recover():
+		f.lift_for_service()
+		c.clear()
+		repair=0.
+		serviced_touchdown=f.touchdown_count
+		tip_time=0.
+		emit("gear",f.pos)
+	elif f.jammed() and f.gear<.96:
+		notify("기지 착륙장에 동체로 착륙한 후 정지하세요",2.6)
+	else:
+		notify("기지 착륙장에 기어를 내리고 1.5초 동안 정지하세요",2.6)
+	return false
 
 func can_service() -> bool:
 	return on_pad() and repair>=1.5
@@ -325,9 +364,11 @@ func _ground(dt: float) -> void:
 		repair+=dt
 		if repair>=1.5 and repair-dt<1.5:
 			var site:=world.closest_site(f.pos)
-			notify(Planet.NAMES[site]+"   ·   "+key("service")+"  정비 및 무장 구성",4.)
-			if f.touchdown_count>0 and f.pos.distance_to(world.site_pos(site))<8.:
+			if f.engine_running:
+				notify(Planet.NAMES[site]+"   ·   "+key("service")+"  정비 및 무장 구성",4.)
+			if f.touchdown_count>serviced_touchdown and f.pos.distance_to(world.site_pos(site))<8.:
 				profile.data.precise_landings+=1
+			serviced_touchdown=f.touchdown_count
 	else:
 		repair=0.
 	if f.last_impact>0.:
@@ -349,8 +390,17 @@ func tick(dt: float) -> void:
 		elif weather_mode==0:
 			wanted_storm=smoothstep(.78,.99,sin(time*.019-1.8+f.pos.x*.00053-f.pos.z*.00028))
 	storm=move_toward(storm,wanted_storm,dt*.12)
+	var recovery_before := f.recovery
+	if recovery_before!=Flight.Recovery.IDLE:
+		if not parked(): f.cancel_service()
+		f.engine_running=false
+		c.clear()
 	var strikes:=f.strike_count
 	f.step(dt,c,world,storm)
+	if recovery_before!=f.recovery:
+		emit("gear",f.pos)
+		if f.recovery==Flight.Recovery.IDLE and recovery_before==Flight.Recovery.LOWER and parked():
+			notify("기어 고정 완료   ·   격납고에서 착륙 장치를 수리하세요",1.55)
 	if strikes!=f.strike_count:
 		emit("land",f.last_strike,f.vel,16.)
 		emit("hit",f.last_strike,f.vel,.37)

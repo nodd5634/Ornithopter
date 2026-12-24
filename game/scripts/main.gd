@@ -182,6 +182,12 @@ func start_session(mode: int, site := 0, height := -1.) -> void:
 				if kv.size()==2 and int(kv[0])>=0 and int(kv[0])<run.f.parts.size():
 					var component:=clampi(int(kv[0]),0,Flight.PARTS.size()-1)
 					run.f.damage_component(component,maxf(0.,run.f.component_health(component)-clampf(float(kv[1]),0.,1.)))
+		if flags.has("--jack") and run.f.on_ground:
+			run.f.damage_part(Session.Flight.Part.GEAR,1.)
+			run.f.gear=0.
+			run.f.pos.y-=Session.Flight.STRUT
+			run.f.hold_y=run.f.pos.y
+			run.request_service()
 		if flags.has("--pos"):
 			var position_arg := arg("--pos","0,0,0").split(",")
 			run.f.pos=Vector3(float(position_arg[0]),float(position_arg[1]),float(position_arg[2]))
@@ -305,10 +311,8 @@ func dispatch(action: String) -> void:
 			telemetry.visible=not telemetry.visible
 		"status": _inspect(false)
 		"service":
-			if run.can_service():
+			if run.request_service():
 				_inspect(true)
-			else:
-				run.notify("기지 착륙장에 기어를 내리고 1.5초 동안 정지하세요",2.6)
 		"retry":
 			if run.mode==Session.LAB:
 				start_session(Session.LAB,run.spawn)

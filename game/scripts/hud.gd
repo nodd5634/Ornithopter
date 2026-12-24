@@ -138,7 +138,9 @@ func _airframe() -> void:
 	if run.c.acro:
 		mode="곡예 조작"
 	var gear_text := "기어 내림" if f.gear>.89 else ("기어 이동" if f.gear>.1 else "기어 올림")
-	label(HEAD,"%s   ·   %s"%[mode,gear_text],w-44,109,16,PEACH if f.manual or run.c.acro else paper,RIGHT,269.)
+	if f.jammed():
+		gear_text="기어 고착"
+	label(HEAD,"%s   ·   %s"%[mode,gear_text],w-44,109,16,PEACH if f.manual or run.c.acro or f.jammed() else paper,RIGHT,269.)
 	if not inside and run.profile.options.motion_hud and (absf(f.bank)>.13 or run.school or run.c.acro):
 		var center:=Vector2(mid.x,180.)
 		var needle:=clampf(f.bank,-PI*.5,PI*.5)
@@ -225,8 +227,6 @@ func _condition() -> void:
 	label(HEAD,"최대 출력" if f.overdrive else ("냉각 중" if f.power_lock else ("엔진" if f.engine_running else "정지")),x,y+53,17,PEACH if f.overdrive else paper)
 	if f.overdrive or f.power_lock:
 		label(MONO,"PWR %02d%%   TEMP %02d%%"%[roundi(f.charge*100.),roundi(f.heat*100.)],x,y-31.,15,PEACH)
-	if run.can_service():
-		label(HEAD,run.key("service")+"   정비 격납고",mid.x,h-132,18,cyan,MID,273.)
 	label(MONO,"%d %%"%roundi(f.engine*100.),x+239,y+53,17,paper,RIGHT,90.)
 	meter(x,y+65,239,4,f.engine,PEACH if f.engine>.92 else cyan)
 	_parts(Vector2(x+196,y-52))
@@ -394,7 +394,43 @@ func _pilot_ordnance() -> void:
 	label(HEAD,b.secondary_name(),w-45,h-37,16,paper,RIGHT,219.)
 	label(MONO,"ENG %d%%  /  TAS %d"%[roundi(f.engine*100.),roundi(f.airspeed*3.6)],43,h-92,16,PEACH if f.overdrive else cyan)
 
+func _parking() -> void:
+	var y := 200. if inside else h-157.
+	var state := f.recovery
+	var key := run.key("service")
+	var line := ""
+	var sub := ""
+	var gauge := -1.
+	if state!=Flight.Recovery.IDLE:
+		var steps := ["","기체 인양","기어 수동 전개","받침대 회수","안전 하강"]
+		line="비상 정비   /   "+str(steps[state])
+		sub=key+"  작업 취소" if state in [Flight.Recovery.RAISE,Flight.Recovery.EXTEND] else "지상 작업 중"
+		gauge=f.recovery_progress()
+	elif run.can_recover():
+		line=key+"   비상 정비 요청"
+		sub="엔진 정지 후 기체를 들어 올립니다"
+	elif run.can_service():
+		line=key+"   정비 격납고"
+		if f.jammed(): sub="착륙 장치 수리 필요"
+		elif not f.engine_running: sub=run.key("motor")+"   엔진 시동"
+	elif run.on_pad() and not f.engine_running:
+		line="착륙장 정지 확인"
+		gauge=run.repair/1.5
+	if line.is_empty():
+		return
+	if not run.objective.is_empty():
+		y=246. if inside else h-260.
+	var tall := not sub.is_empty()
+	var accent := PEACH if f.jammed() else cyan
+	cut(mid.x-187,y-29,374,73 if tall else 46,Color(INK,.82),8.)
+	label(HEAD,line,mid.x,y,20,accent,MID,346.)
+	if tall: label(KR,sub,mid.x,y+29,17,paper,MID,346.)
+	if gauge>=0.:
+		meter(mid.x-176,y+(40 if tall else 13),352,3,gauge,accent)
+
 func _messages() -> void:
+	if f.on_ground and not f.dead:
+		_parking()
 	if not run.warning.is_empty():
 		var a := .82+.18*blink
 		var len := maxf(213.,HEAD.get_string_size(run.warning,LEFT,-1,21).x+73.)

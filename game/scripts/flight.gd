@@ -150,6 +150,10 @@ var brake_load := 0.0
 var g_load := 1.0
 var gear_target := true
 var gear := 1.0
+enum Recovery { IDLE, RAISE, EXTEND, LOWER, ABORT }
+var recovery := Recovery.IDLE
+var jack := 0.
+var gear_at_start := 0.
 var wing_target := 1.0
 var span := 1.0
 var freq := 0.0
@@ -192,6 +196,13 @@ func start(world: Planet, at: Vector3, altitude := 0.0, heading := 0.0) -> void:
 	for blade in wings.blades: blade.repair()
 	dead=false
 	health=100.
+	gear_target=true
+	gear=1.
+	recovery=Recovery.IDLE
+	jack=0.
+	engine_running=true
+	touchdown_count=0
+	lift_off_count=0
 	vel=Vector3.ZERO
 	omega=Vector3.ZERO
 	weigh()
@@ -217,6 +228,55 @@ func start(world: Planet, at: Vector3, altitude := 0.0, heading := 0.0) -> void:
 		freq = 14.4
 		pos.y -= STRUT
 		hold_y = pos.y
+
+func jammed() -> bool:
+	return parts[Part.GEAR]<GEAR_JAM
+
+func support() -> float:
+	return maxf(jack,gear)
+
+func lift_for_service() -> void:
+	if not on_ground or dead or not jammed() or gear>=.96 or recovery!=Recovery.IDLE:
+		return
+	gear_at_start=gear
+	gear_target=true
+	engine_running=false
+	recovery=Recovery.RAISE
+
+func cancel_service() -> void:
+	if recovery in [Recovery.RAISE,Recovery.EXTEND]:
+		recovery=Recovery.ABORT
+
+func recovery_progress() -> float:
+	match recovery:
+		Recovery.RAISE: return .33*jack
+		Recovery.EXTEND: return .33+.47*(gear-gear_at_start)/maxf(.04,1.-gear_at_start)
+		Recovery.LOWER: return 1.-.20*jack
+		Recovery.ABORT: return jack
+	return 0.
+
+func _gear_step(dt: float) -> void:
+	var old_support := support()
+	if not on_ground:
+		recovery=Recovery.IDLE
+		jack=0.
+	match recovery:
+		Recovery.RAISE:
+			jack=move_toward(jack,1.,dt*.64)
+			if jack>=1.: recovery=Recovery.EXTEND
+		Recovery.EXTEND:
+			# A ground crew can bypass a jam mechanically, without healing it.
+			gear=move_toward(gear,1.,dt*.46)
+			if gear>=1.: recovery=Recovery.LOWER
+		Recovery.LOWER, Recovery.ABORT:
+			jack=move_toward(jack,0.,dt*.94)
+			if jack<=0.: recovery=Recovery.IDLE
+		_:
+			if not jammed():
+				gear=move_toward(gear,1. if gear_target else 0.,dt*1.16*parts[Part.GEAR])
+	# Transport a resting craft with its moving ground constraint only.
+	if on_ground:
+		pos.y+=(support()-old_support)*STRUT
 
 func toggle_fold() -> void:
 	wing_target = 1.0 if wing_target < .8 else 0.0
@@ -412,10 +472,7 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 		folded_time += dt
 	else:
 		folded_time = 0
-	var old_gear := gear
-	gear = move_toward(gear,1.0 if gear_target else 0.0,dt*1.16*parts[Part.GEAR]) if parts[Part.GEAR]>=GEAR_JAM else gear
-	if on_ground:
-		pos.y += (gear-old_gear)*STRUT
+	_gear_step(dt)
 	var extension := smoothstep(.03,.99,span)
 	if heat>=1. or charge<=.015:
 		power_lock=true
@@ -488,12 +545,15 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 		hold_y=pos.y
 	if vertical_control:
 		var rate := c.climb*(51. if overdrive else 35.)
-		if rate<0 and gear_target and altitude_hold and not c.boost:
-			rate=maxf(rate,-sqrt(10.24+26.*maxf(0.,height-4.)))
+		var gentle := jammed() and gear<.96
+		var approach := gear_target or gentle
+		var touchdown_v2 := 1.96 if gentle else 10.24
+		if rate<0 and approach and altitude_hold and not c.boost:
+			rate=maxf(rate,-sqrt(touchdown_v2+26.*maxf(0.,height-4.)))
 		var v_up:=vel.dot(axes.y)
 		desired_az=clampf((rate-v_up)*2.35,-23.,desired_az if c.climb>0 else 18.)
-		if vel.y< -3.2 and c.climb<0 and gear_target and altitude_hold and not c.boost:
-			var required := (vel.y*vel.y-10.24)/(2.*maxf(.2,height-1.))
+		if vel.y< -sqrt(touchdown_v2) and c.climb<0 and approach and altitude_hold and not c.boost:
+			var required := (vel.y*vel.y-touchdown_v2)/(2.*maxf(.2,height-1.))
 			if required>12.6:
 				desired_az=maxf(desired_az,minf(required+2.6,28.))
 	elif altitude_hold and not voluntary_dive:
@@ -611,7 +671,7 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 	elif gliding:
 		wanted_freq=.08+clampf(absf(throttle)*1.6+drive.limits*1.48,.0,2.35)
 		stroke=.004+wanted_freq*.028
-	drive.cycle_step(dt,wanted_freq,stroke,span,height+BELLY+gear*STRUT)
+	drive.cycle_step(dt,wanted_freq,stroke,span,height+BELLY+support()*STRUT)
 	wings.sample(drive,wing_target,gliding)
 	freq=drive.average
 	phase=drive.phase[0]
@@ -627,6 +687,8 @@ func step(dt: float, c: Command, world: Planet, storm := 0.0) -> void:
 		elif tip_clearance<0. and strike_cooldown<=0.:
 			_wing_contact(world)
 	_contact(world,dt)
+	if on_ground:
+		g_load=1.
 	speed = vel.length()
 
 func _strike() -> void:
@@ -665,7 +727,7 @@ func _wing_contact(world: Planet) -> void:
 
 func _contact(world: Planet, dt: float) -> void:
 	surface_height = world.surface(pos)
-	var reach := BELLY+gear*STRUT
+	var reach := BELLY+support()*STRUT
 	height = pos.y-surface_height-reach
 	if height>.035 or (on_ground and vel.y>0.08):
 		if on_ground:
