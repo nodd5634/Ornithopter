@@ -485,7 +485,7 @@ func _process(dt: float) -> void:
 			showcase.step(run,cam,dt)
 		model.animate(f,dt)
 		model.payload.sync(run.battle.rack if run.battle else null)
-		sites.animate(dt,run.hour)
+		sites.animate(dt,run.hour,run.time,run.storm)
 		landscape.track(f.pos)
 		imprints.publish(landscape.material,f.pos)
 		landscape.set_day(run.hour,run.storm)

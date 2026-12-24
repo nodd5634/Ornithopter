@@ -2,6 +2,9 @@ extends Node3D
 
 const Planet = preload("res://scripts/planet.gd")
 const Kit = preload("res://scripts/fabricator.gd")
+const Detail=preload("res://scripts/outpost.gd")
+var socks:Array[MeshInstance3D]=[]
+var fabric:=ShaderMaterial.new()
 const STRUCTURE = preload("res://shaders/structure.gdshader")
 const PALE := Color("bfaf8e")
 const CLAY := Color("997955")
@@ -24,6 +27,8 @@ var clock := 0.0
 
 func create(p: Planet, detail: Texture2D) -> void:
 	world = p
+	fabric.shader=preload("res://shaders/windsock.gdshader")
+	templates["windsock"]=Detail.windsock()
 	mat.shader=STRUCTURE
 	mat.set_shader_parameter("grain",detail)
 	var builders := {"pad":_pad, "light":_light, "depot":_hangar, "spire":_spire, "beacon":_beacon,
@@ -79,24 +84,28 @@ func _place(kind: String, p: Vector3, heading := 0., ratio := 1., solid := Vecto
 
 func _install_base(idx: int) -> void:
 	var pad := world.site_pos(idx)
-	_place("pad",pad)
+	var number:=Detail.callsign(idx+1)
+	var deck:=_place("pad",pad)
+	var orient:=Basis(Vector3.RIGHT,PI*.5)
+	_mark(deck,number,Transform3D(orient.scaled_local(Vector3(.71,.71,1.)),Vector3(0,.105,11.64)))
 	for j in range(12):
 		var a := (j+.5)*PI/6.
 		_place("light",pad+Vector3(sin(a)*28.45,-.38,cos(a)*28.45),a)
 	for j in range(5):
 		for s in [-1,1]:
 			var p := pad+Vector3(s*16.,0,-32.-j*11.2)
-			_place("light",p-Vector3.UP*.38,0,.591)
+			var lamp:=_place("light",p-Vector3.UP*.38,0,.591)
+			lamp.set_instance_shader_parameter("approach",j/5.)
 	if idx in [2,5,6]:
 		_place("ruin",pad+Vector3(-50,0,23),PI*.5,1.36,Vector3(30,30,14))
 		_place("ruin",pad+Vector3(50,-6,-19),-PI*.5,.96,Vector3(30,27,15))
-		_place("beacon",pad+Vector3(36,0,18),0,1.56,Vector3(3,19,3))
+		_sock(_place("beacon",pad+Vector3(36,0,18),0,1.56,Vector3(3,19,3)))
 		for j in 3:
 			_place("tank",pad+Vector3(j*15-18,j*-3.1,55),0,1.18,Vector3(9,14,9))
 		return
 	var orientation := -1. if idx%2 else 1.
-	_place("depot",pad+Vector3(0,-.39,63),0,1.,Vector3(53,17,31))
-	_place("depot",pad+Vector3(68*orientation,-.39,14),PI*.5*orientation,.91,Vector3(51,17,31))
+	_depot(pad+Vector3(0,-.39,63),0,1.,Vector3(53,17,31),number)
+	_depot(pad+Vector3(68*orientation,-.39,14),PI*.5*orientation,.91,Vector3(51,17,31),number)
 	var mast := pad+Vector3(-63*orientation,-.39,-42)
 	var size := 1. if idx==0 else .81+.06*idx
 	_place("spire",mast,0,size,Vector3(11,63,12))
@@ -104,7 +113,8 @@ func _install_base(idx: int) -> void:
 	var dish := _place("dish",mast+Vector3.UP*50.5*size,0,size)
 	dishes.append(dish)
 	for s in [-1,1]:
-		_place("beacon",pad+Vector3(35*s,0,-36),0,.94,Vector3(3,19,3))
+		var tower:=_place("beacon",pad+Vector3(35*s,0,-36),0,.94,Vector3(3,19,3))
+		if s>0: _sock(tower)
 		_place("block",pad+Vector3(37*s,0,22),0,1.,Vector3(9,4,11))
 		_place("block",pad+Vector3(38*s,0,36),PI*.5,.91,Vector3(10,5,11))
 	for j in range(4):
@@ -121,7 +131,39 @@ func _install_base(idx: int) -> void:
 			world.register_structure(at+Vector3(s*39.,21.,0),Vector3(10,45,12))
 		world.register_structure(at+Vector3(0,45,0),Vector3(84,8,12))
 
-func animate(dt: float, hour: float) -> void:
+func _sock(tower:MeshInstance3D) -> void:
+	var sleeve:=MeshInstance3D.new()
+	sleeve.name="WindCone"
+	sleeve.mesh=templates["windsock"]
+	sleeve.material_override=fabric
+	sleeve.position=tower.position+Vector3.UP*20.26*tower.scale.y
+	sleeve.custom_aabb=AABB(Vector3(-2,-8,-2),Vector3(4,10,11))
+	sleeve.visibility_range_end=1450.
+	sleeve.set_instance_shader_parameter("phase",float(socks.size())*1.62)
+	add_child(sleeve)
+	socks.append(sleeve)
+
+func _mark(parent:MeshInstance3D,number:ArrayMesh,pose:Transform3D) -> void:
+	var paint:=MeshInstance3D.new()
+	paint.mesh=number
+	paint.material_override=mat
+	paint.transform=pose
+	paint.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	paint.visibility_range_end=850.
+	parent.add_child(paint)
+
+func _depot(at:Vector3,heading:float,ratio:float,size:Vector3,number:ArrayMesh) -> void:
+	var hangar:=_place("depot",at,heading,ratio,size)
+	_mark(hangar,number,Transform3D(Basis.IDENTITY,Vector3(0,5.84,-18.59)))
+
+func animate(dt:float,hour:float,elapsed:=0.,storm:=0.) -> void:
+	for sleeve in socks:
+		var wind:=world.wind(sleeve.position,elapsed,storm)
+		var v:=Vector2(wind.x,wind.z)
+		if v.length_squared()>.005:
+			var azimuth:=atan2(v.x,v.y)
+			sleeve.rotation.y=lerp_angle(sleeve.rotation.y,azimuth,1. if clock==0. else 1.-exp(-dt*3.7))
+		sleeve.set_instance_shader_parameter("tension",smoothstep(.1,12.,v.length()))
 	clock += dt
 	for i in dishes.size():
 		dishes[i].rotation.y = clock*.23+i*1.75
@@ -202,6 +244,7 @@ func _hangar(k: Kit) -> void:
 		k.box(Vector3(s*15.93,6.0,-18.549),Vector3(.142,9.91,.14),AMBER)
 		k.box(Vector3(s*8.1,12.53,-19.783),Vector3(14.84,.232,.151),CYAN)
 		k.coat(.25,.6)
+	Detail.door(k)
 
 func _spire(k: Kit) -> void:
 	k.coat(.115,.79)
@@ -253,6 +296,7 @@ func _containers(k: Kit) -> void:
 	for i in 6:
 		var p := Vector3(i%2*5.-2.5,1.56+(1.79 if i==4 else -.51),floori(i/2.)*3.43-3.4)
 		k.coat(.46,.63)
+		Detail.storage(k,p,i)
 		k.box(p,Vector3(4.72,2.4,3.134),CLAY if i%2 else GRIT,Basis.IDENTITY,.217)
 		for s in [-1,1]:
 			k.box(p+Vector3(s*1.781,0,0),Vector3(.234,2.55,3.32),IRON)

@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 uniform sampler2D grain : filter_linear_mipmap_anisotropic,repeat_enable;
 uniform float daylight = .75;
+instance uniform float approach=-1.;
 varying vec3 p;
 varying vec3 n;
 void vertex(){p=VERTEX; n=NORMAL;}
@@ -22,6 +23,11 @@ void fragment(){
 		finish *= 1.-join*.34*smoothstep(.5,.72,UV.y);
 	} else {
 		float flash = UV.x< -9.?.052+.948*pow(.5+.5*sin(TIME*4.9),12.):1.;
+		if (approach>=0.) {
+			// March from the outer pair of lights toward the landing circle.
+			float tick=fract(TIME*.83+approach);
+			flash=.35+2.8*(1.-smoothstep(.079,.239,tick));
+		}
 		EMISSION = color*abs(UV.x)*flash*(1.+(1.-daylight)*.47);
 	}
 	ALBEDO = finish;

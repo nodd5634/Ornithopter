@@ -128,5 +128,34 @@ func run() -> void:
 	check(app.suspended and app.menu.state==Menu.RESULT,"15 destruction/restart cycles")
 	app.start_session(Session.FREE)
 	check(app.run.f.health==100. and not app.suspended,"resume after restart")
+	var home:=app.sites
+	home.clock=0.
+	home.animate(1./60.,16.,s.time,.95)
+	var aligned:=home.socks.size()==8
+	for cone in home.socks:
+		var breeze:=s.world.wind(cone.position,s.time,.95)
+		breeze.y=0.
+		aligned=aligned and cone.basis.z.dot(breeze.normalized())>.999 and cone.get_instance_shader_parameter("tension")>.9
+	check(aligned,"all eight windsocks point downwind")
+	key(KEY_M)
+	key(KEY_R)
+	check(s.rescue.active and s.rescue.site==0 and not app.suspended,"M then R accepts a rescue")
+	var carrier:=s.f
+	# Stage a stationary hover for the mesh and dispatch checks. The long
+	# simulation in rescue.gd flies the routes from the actual spawn points.
+	s.f.pos=s.rescue.signal_point+Vector3.UP*16.
+	s.f.hold_y=s.f.pos.y
+	for i in 345: s.tick(1./120.)
+	app.rescue_view.render(s)
+	var view:=app.rescue_view
+	check(view.visible and view.line.visible and view.grab.visible and view.capsule.visible and s.rescue.reel>.5,"live winch and capsule")
+	var endpoint:=view.line.transform*Vector3.FORWARD
+	check(endpoint.distance_to(view.grab.position)<.01 and view.drum.position.distance_to(s.rescue.hook(s.f))<.01,"cable joins mount and latch")
+	key(KEY_M)
+	key(KEY_SPACE)
+	check(app.suspended and s.f==carrier and not app.menu.landing_available,"in-flight rescue cannot be skipped")
+	key(KEY_R)
+	app.rescue_view.render(s)
+	check(not view.visible and not app.suspended and not s.rescue.active and is_zero_approx(s.f.cabin_mass),"cancel removes winch and partial payload")
 	print("FLOW %d/%d"%[total-failed,total])
 	app.close_game(1 if failed else 0)
